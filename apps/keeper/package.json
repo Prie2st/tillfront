@@ -1,0 +1,21 @@
+{
+  "name": "@tillfront/keeper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Keeper bot: accounts for direct transfers to tills (sync) and moves idle balances into the yield pool (rebalance).",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "once": "tsx src/index.ts --once",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0",
+    "@tillfront/till": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.2"
+  }
+}

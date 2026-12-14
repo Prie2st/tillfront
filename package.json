@@ -1,0 +1,21 @@
+{
+  "name": "tillfront",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Point of sale on Stellar: get paid by QR or tap, earn yield on idle balance, unlock cash advances repaid from sales.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build:contracts": "bash scripts/build.sh",
+    "test:contracts": "bash scripts/test.sh",
+    "bindings": "bash scripts/bindings.sh",
+    "build:clients": "npm run build --workspaces --if-present",
+    "keeper": "npm run start -w @tillfront/keeper"
+  }
+}
