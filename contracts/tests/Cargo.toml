@@ -1,0 +1,13 @@
+[package]
+name = "tillfront-tests"
+description = "Integration tests for the Tillfront contracts. They load the compiled .wasm files from /wasm, so they test exactly what gets deployed."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

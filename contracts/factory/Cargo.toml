@@ -1,0 +1,18 @@
+[package]
+name = "tillfront-factory"
+description = "Tillfront Factory: deploys one Till per merchant and registers it with the Capital vault."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+tillfront-interfaces = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
