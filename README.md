@@ -67,7 +67,9 @@ All contracts are Rust / Soroban SDK 30, in [`contracts/`](contracts).
 - [x] Testnet deploy script ([`scripts/deploy.sh`](scripts/deploy.sh)) and keeper bot ([`apps/keeper`](apps/keeper))
 - [x] Full end-to-end run on testnet against the **real Blend pool** (trial deployment on 2026-12-15: till creation, LP deposit, payments, advance, automatic repayment from a sale and from a plain transfer, yield deposit into Blend, withdrawal back out of Blend), plus the keeper discovering the till and syncing a direct transfer. Reproducible with [`scripts/smoke.sh`](scripts/smoke.sh).
 - [ ] Final testnet deployment (after the December testnet reset, which wipes the trial; contract IDs and transaction hashes will be listed here)
-- [ ] Web app: till with QR / NFC link, payment page (passkey + wallet), merchant dashboard, lender page
+- [x] Web app ([`apps/web`](apps/web)): merchant dashboard (balance, yield, sales history, advance offer and repayment progress, withdraw, keep-liquid setting), till keypad with payment QR / link, customer payment page, lender page with live vault stats. Clicked through end to end on testnet with demo wallets: open till, two QR payments, take advance, automatic repayment from the next sale, move idle balance into Blend, lender deposit.
+- [x] Demo wallets (throwaway testnet keys, auto-funded and USDC-enabled) and a test-USDC faucet ([`apps/server`](apps/server)), so the app can be tried without installing a wallet
+- [ ] Passkey sign-in for customers
 - [ ] Event indexer for history beyond the RPC's 7-day window
 - [ ] Fee sponsorship for customers (OpenZeppelin Channels)
 
@@ -92,6 +94,15 @@ YIELD=blend ./scripts/deploy.sh    # real Blend testnet pool + its test USDC
 YIELD=mock  ./scripts/deploy.sh    # own test USDC + mock pool
 ```
 Writes `deployments/testnet.json`.
+
+### Run the web app
+```bash
+npm install
+npm run bindings && npm run build:clients     # typed clients from ./wasm (after ./scripts/build.sh)
+FAUCET_SECRET=<testnet account holding the token> npm run api   # optional: test-USDC faucet for demo wallets
+npm run web                                    # http://localhost:5173
+```
+Open `/merchant` to open a till and take a payment (the QR / "Open payment page" link is the customer side), `/lend` to fund the vault. Browser wallets (Varial/Freighter, LOBSTR, xBull…) must be set to **Testnet**; or use the built-in demo wallet.
 
 ### Run the end-to-end flow on testnet
 ```bash

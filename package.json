@@ -16,6 +16,8 @@
     "test:contracts": "bash scripts/test.sh",
     "bindings": "bash scripts/bindings.sh",
     "build:clients": "npm run build --workspaces --if-present",
-    "keeper": "npm run start -w @tillfront/keeper"
+    "keeper": "npm run start -w @tillfront/keeper",
+    "web": "npm run dev -w @tillfront/web",
+    "api": "npm run start -w @tillfront/server"
   }
 }

@@ -157,6 +157,7 @@ function AdvanceCard({ wallet, tillId, s, onChange }: { wallet: Wallet; tillId: 
           {usd(s.advance.principal)} advance + {usd(s.advance.fee)} flat fee. {cfg.repay_bps / 100}% of every sale goes to
           repayment automatically. Nothing else to do.
         </p>
+        <TxLink hash={take.hash} label="View advance transaction" />
       </div>
     );
   }
