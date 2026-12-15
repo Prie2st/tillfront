@@ -1,0 +1,15 @@
+{
+  "network": "testnet",
+  "deployedAt": "2026-12-15T02:22:08Z",
+  "startLedger": 6255534,
+  "admin": "GC6MHGKZRT54JAY3VOTRKFYLT3VEO5E7SWNAVZCSYXXWCPPP5LNGB3TY",
+  "yield": "blend",
+  "tokenKind": "blend-testnet-usdc",
+  "token": "CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU",
+  "pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
+  "capital": "CAKVOHWSDV2TZOIALDRCMSJK2CIC6CRC47PERNT455IMTONQW3T7LWR2",
+  "factory": "CCTTN6OHKKRE6746EGNNJL4W55BAT3NSLGHC6EEHDIMT3T7FFZCTWP4Y",
+  "tillWasmHash": "3c3d21ade0de4db9fdf3988e6fb9b900df84b9d247cf5c2fe6ed73d1c4c27db8",
+  "periodSecs": 3600,
+  "capitalConfig": {"fee_bps":600,"repay_bps":1000,"limit_bps":5000,"window_periods":4,"min_active_periods":2,"max_advance":"50000000000"}
+}

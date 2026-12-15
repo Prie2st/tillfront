@@ -65,7 +65,8 @@ All contracts are Rust / Soroban SDK 30, in [`contracts/`](contracts).
 - [x] 24 integration tests, run against the compiled wasm: payments and duplicate orders, direct-transfer accounting, period bucketing, underwriting limits, full advance lifecycle with automatic repayment, repayment can't be bypassed, LP share price and liquidity limits, write-offs, yield accrual and auto-divest on withdraw, factory deployment
 - [x] Typed TypeScript clients generated from the contracts ([`packages/`](packages))
 - [x] Testnet deploy script ([`scripts/deploy.sh`](scripts/deploy.sh)) and keeper bot ([`apps/keeper`](apps/keeper))
-- [ ] Deployed on testnet (scheduled after the December testnet reset; contract IDs and transaction hashes will be listed here)
+- [x] Full end-to-end run on testnet against the **real Blend pool** (trial deployment on 2026-12-15: till creation, LP deposit, payments, advance, automatic repayment from a sale and from a plain transfer, yield deposit into Blend, withdrawal back out of Blend), plus the keeper discovering the till and syncing a direct transfer. Reproducible with [`scripts/smoke.sh`](scripts/smoke.sh).
+- [ ] Final testnet deployment (after the December testnet reset, which wipes the trial; contract IDs and transaction hashes will be listed here)
 - [ ] Web app: till with QR / NFC link, payment page (passkey + wallet), merchant dashboard, lender page
 - [ ] Event indexer for history beyond the RPC's 7-day window
 - [ ] Fee sponsorship for customers (OpenZeppelin Channels)
@@ -91,6 +92,15 @@ YIELD=blend ./scripts/deploy.sh    # real Blend testnet pool + its test USDC
 YIELD=mock  ./scripts/deploy.sh    # own test USDC + mock pool
 ```
 Writes `deployments/testnet.json`.
+
+### Run the end-to-end flow on testnet
+```bash
+# MERCHANT needs a trustline to the deployment's token; LP and CUSTOMER need some of it.
+MERCHANT=<identity> PERIOD_OVERRIDE=60 ./scripts/smoke.sh
+```
+Prints and saves a stellar.expert link for every transaction (`deployments/testnet-smoke.log`).
+
+On testnet, Blend's test USDC can't be minted. One way to get some is to borrow it from the Blend pool against test XLM collateral (`submit` with request types 2 = supply collateral, 4 = borrow).
 
 ### Run the keeper
 ```bash
