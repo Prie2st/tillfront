@@ -1,0 +1,21 @@
+{
+  "name": "@tillfront/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Small API for the demo: a rate-limited test-USDC faucet. Later also the indexer and fee-sponsorship proxy.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.12",
+    "@stellar/stellar-sdk": "17.4.0",
+    "hono": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.2"
+  }
+}

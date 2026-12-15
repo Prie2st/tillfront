@@ -1,0 +1,141 @@
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  connectExtension,
+  demoWallet,
+  forgetDemoWallet,
+  prepareDemoWallet,
+  rememberChoice,
+  rememberedChoice,
+  type Role,
+  type Wallet,
+} from "../lib/wallet";
+import { addTrustline, hasTrustline } from "../lib/chain";
+import { explain } from "../lib/contracts";
+import { shortAddr } from "../lib/money";
+
+const ROLE_TEXT: Record<Role, string> = {
+  merchant: "Connect the wallet that receives your sales.",
+  customer: "Connect a wallet to pay.",
+  lender: "Connect the wallet you lend from.",
+};
+
+/** Asks the user to connect (browser wallet or demo wallet), then renders children with it. */
+export function WalletGate({ role, children }: { role: Role; children: (w: Wallet) => ReactNode }) {
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [needsTrust, setNeedsTrust] = useState(false);
+
+  async function useDemo() {
+    setError(null);
+    const w = demoWallet(role);
+    try {
+      await prepareDemoWallet(w, setBusy);
+      rememberChoice(role, "demo");
+      setWallet(w);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function useExtension() {
+    setError(null);
+    try {
+      setBusy("Waiting for your wallet…");
+      const w = await connectExtension();
+      setNeedsTrust(!(await hasTrustline(w.address)));
+      setWallet(w);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function enableUsdc() {
+    if (!wallet) return;
+    setError(null);
+    setBusy("Enabling USDC…");
+    try {
+      await addTrustline(wallet.address, async (x) => (await wallet.signTransaction(x)).signedTxXdr);
+      setNeedsTrust(false);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  useEffect(() => {
+    if (rememberedChoice(role) === "demo") void useDemo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role]);
+
+  function disconnect() {
+    rememberChoice(role, null);
+    setWallet(null);
+  }
+
+  function resetDemo() {
+    if (!confirm("Start over with a new demo wallet? The current test funds in it are left behind.")) return;
+    forgetDemoWallet(role);
+    rememberChoice(role, null);
+    setWallet(null);
+  }
+
+  if (!wallet) {
+    return (
+      <div className="card gate">
+        <p>{ROLE_TEXT[role]}</p>
+        <div className="row">
+          <button className="primary" disabled={!!busy} onClick={useExtension}>
+            Use a browser wallet
+          </button>
+          <button disabled={!!busy} onClick={useDemo}>
+            Try with a demo wallet
+          </button>
+        </div>
+        <p className="muted small">
+          Browser wallets: Varial (Freighter), LOBSTR, xBull and others, set to <b>Testnet</b>. The demo wallet is a
+          throwaway testnet key stored in this browser.
+        </p>
+        {busy && <p className="muted">{busy}</p>}
+        {error && <p className="error">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="walletbar">
+        <span>
+          {wallet.kind === "demo" ? "Demo wallet" : "Wallet"} <code title={wallet.address}>{shortAddr(wallet.address)}</code>
+        </span>
+        <span className="row">
+          {wallet.kind === "demo" && (
+            <button className="link" onClick={resetDemo}>
+              new demo wallet
+            </button>
+          )}
+          <button className="link" onClick={disconnect}>
+            disconnect
+          </button>
+        </span>
+      </div>
+      {needsTrust ? (
+        <div className="card">
+          <p>This account can't hold USDC yet. Enable it once (a small testnet transaction).</p>
+          <button className="primary" disabled={!!busy} onClick={enableUsdc}>
+            Enable USDC
+          </button>
+          {busy && <p className="muted">{busy}</p>}
+          {error && <p className="error">{error}</p>}
+        </div>
+      ) : (
+        children(wallet)
+      )}
+    </>
+  );
+}

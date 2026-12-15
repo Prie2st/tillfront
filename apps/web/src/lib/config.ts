@@ -1,0 +1,29 @@
+import deployment from "../../../../deployments/testnet.json";
+
+export const NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
+export const RPC_URL = import.meta.env.VITE_RPC_URL ?? "https://soroban-testnet.stellar.org";
+export const HORIZON_URL = "https://horizon-testnet.stellar.org";
+export const FRIENDBOT_URL = "https://friendbot.stellar.org";
+export const EXPLORER_TX = "https://stellar.expert/explorer/testnet/tx/";
+export const EXPLORER_CONTRACT = "https://stellar.expert/explorer/testnet/contract/";
+
+export const DEPLOYMENT = deployment as {
+  network: string;
+  token: string;
+  pool: string;
+  capital: string;
+  factory: string;
+  periodSecs: number;
+  tokenKind: string;
+  capitalConfig: {
+    fee_bps: number;
+    repay_bps: number;
+    limit_bps: number;
+    window_periods: number;
+    min_active_periods: number;
+    max_advance: string;
+  };
+};
+
+/** Token decimals (USDC on Stellar uses 7). */
+export const DECIMALS = 7;
