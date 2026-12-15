@@ -75,9 +75,9 @@ function PayWith({ wallet, tillId, order, amount }: { wallet: Wallet; tillId: st
   return (
     <div className="card">
       <p className="muted">Your balance: {usd(data.bal)}</p>
-      {short && wallet.kind === "demo" && (
+      {short && wallet.kind !== "extension" && (
         <>
-          <p>This demo wallet needs test USDC first.</p>
+          <p>This {wallet.kind === "passkey" ? "passkey" : "demo"} wallet needs test USDC first.</p>
           <button
             disabled={topUp.busy}
             onClick={() =>
@@ -106,7 +106,7 @@ function PayWith({ wallet, tillId, order, amount }: { wallet: Wallet; tillId: st
         disabled={pay.busy || short}
         onClick={() =>
           pay.run(async () => {
-            const r = await send(till(tillId, wallet).pay({ payer: wallet.address, order_id: order, amount }));
+            const r = await send(till(tillId, wallet).pay({ payer: wallet.address, order_id: order, amount }), wallet);
             setPaidHash(r.hash);
             await refresh();
             return r.hash;
@@ -115,7 +115,9 @@ function PayWith({ wallet, tillId, order, amount }: { wallet: Wallet; tillId: st
       >
         {pay.busy ? "Paying…" : `Pay ${usd(amount)}`}
       </button>
-      <p className="muted small">No card fees. The merchant is paid instantly.</p>
+      <p className="muted small">
+        No card fees{wallet.kind === "passkey" ? ", no network fee (sponsored)" : ""}. The merchant is paid instantly.
+      </p>
       {pay.error && <p className="error">{pay.error}</p>}
     </div>
   );

@@ -2,10 +2,13 @@
 //
 // POST /api/faucet { address }  -> sends FAUCET_AMOUNT of the deployment's test
 //   token from the FAUCET_SECRET account. Testnet only, rate limited per address.
-// GET  /api/health              -> { ok, faucet, token }
+// POST /api/relay  { func, auth } -> fee-sponsored submission for passkey wallets (see relay.ts)
+// GET  /api/health              -> { ok, faucet, sponsor, token }
 //
-// Env: FAUCET_SECRET (a testnet account holding the token), DEPLOYMENT
-// (default ../../deployments/testnet.json), PORT (8787), FAUCET_AMOUNT (250000000 = 25 USDC).
+// Env: FAUCET_SECRET (a testnet account holding the token), SPONSOR_SECRET (a
+// funded testnet account that pays fees for passkey wallets), DEPLOYMENT
+// (default ../../deployments/testnet.json), PORT (8787), FAUCET_AMOUNT (250000000 = 25 USDC),
+// ACCOUNT_WASM_HASHES (comma-separated smart-account wasm hashes allowed for wallet creation).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Hono } from "hono";
@@ -21,11 +24,12 @@ import {
   nativeToScVal,
   rpc,
 } from "@stellar/stellar-sdk";
+import { relay, type RelayConfig } from "./relay.js";
 
 const env = process.env;
 const deployment = JSON.parse(
   readFileSync(resolve(env.DEPLOYMENT ?? "../../deployments/testnet.json"), "utf8"),
-) as { token: string; network: string };
+) as { token: string; network: string; capital: string; factory: string; tillWasmHash: string };
 if (deployment.network !== "testnet") throw new Error("The faucet only runs on testnet.");
 
 const RPC_URL = env.RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -34,7 +38,24 @@ const AMOUNT = BigInt(env.FAUCET_AMOUNT ?? "250000000");
 const COOLDOWN_MS = 10 * 60 * 1000;
 const server = new rpc.Server(RPC_URL);
 const faucet = env.FAUCET_SECRET ? Keypair.fromSecret(env.FAUCET_SECRET) : null;
+const sponsor = env.SPONSOR_SECRET ? Keypair.fromSecret(env.SPONSOR_SECRET) : null;
+// stellar-accounts v0.8.0 (the account build Smart Account Kit deploys for new wallets)
+const ACCOUNT_WASM_HASHES = (env.ACCOUNT_WASM_HASHES ?? "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+const relayConfig: RelayConfig | null = sponsor
+  ? {
+      server,
+      passphrase: PASSPHRASE,
+      sponsor,
+      allowedContracts: [deployment.token, deployment.capital, deployment.factory],
+      tillWasmHash: deployment.tillWasmHash,
+      accountWasmHashes: ACCOUNT_WASM_HASHES,
+    }
+  : null;
 const lastGrant = new Map<string, number>();
+const relayHits = new Map<string, number[]>();
 let busy: Promise<unknown> = Promise.resolve(); // serialize: one source account, one sequence
 
 async function sendTokens(to: string): Promise<string> {
@@ -63,8 +84,21 @@ async function sendTokens(to: string): Promise<string> {
 const app = new Hono();
 
 app.get("/api/health", (c) =>
-  c.json({ ok: true, faucet: faucet?.publicKey() ?? null, token: deployment.token }),
+  c.json({ ok: true, faucet: faucet?.publicKey() ?? null, sponsor: sponsor?.publicKey() ?? null, token: deployment.token }),
 );
+
+app.post("/api/relay", async (c) => {
+  if (!relayConfig) return c.json({ success: false, error: "Fee sponsoring not configured" }, 503);
+  // Simple per-IP limit: 20 sponsored transactions per 10 minutes.
+  const ip = c.req.header("x-forwarded-for") ?? "local";
+  const now = Date.now();
+  const hits = (relayHits.get(ip) ?? []).filter((t) => now - t < 10 * 60 * 1000);
+  if (hits.length >= 20) return c.json({ success: false, error: "Too many requests, try again later" }, 429);
+  relayHits.set(ip, [...hits, now]);
+  const body = (await c.req.json().catch(() => ({}))) as { func?: string; auth?: string[] };
+  const r = await relay(relayConfig, body);
+  return c.json(r.json, r.status as 200);
+});
 
 app.post("/api/faucet", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { address?: unknown };
@@ -95,4 +129,6 @@ app.post("/api/faucet", async (c) => {
 
 const port = Number(env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });
-console.log(`tillfront api on http://localhost:${port} (faucet ${faucet?.publicKey() ?? "disabled"})`);
+console.log(
+  `tillfront api on http://localhost:${port} (faucet ${faucet?.publicKey() ?? "disabled"}, sponsor ${sponsor?.publicKey() ?? "disabled"})`,
+);

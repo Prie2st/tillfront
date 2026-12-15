@@ -9,6 +9,7 @@ export const EXPLORER_CONTRACT = "https://stellar.expert/explorer/testnet/contra
 
 export const DEPLOYMENT = deployment as {
   network: string;
+  admin: string;
   token: string;
   pool: string;
   capital: string;

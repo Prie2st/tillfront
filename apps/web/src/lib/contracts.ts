@@ -1,24 +1,37 @@
 import { Client as TillClient } from "@tillfront/till";
 import { Client as CapitalClient } from "@tillfront/capital";
 import { Client as FactoryClient } from "@tillfront/factory";
+import type { contract } from "@stellar/stellar-sdk";
 import { DEPLOYMENT, NETWORK_PASSPHRASE, RPC_URL } from "./config";
 import type { Wallet } from "./wallet";
 
+// A smart-account (passkey) wallet can't be a transaction source; its calls are
+// built with any funded account as source and resubmitted by the relayer.
 const base = (w?: Wallet) => ({
   networkPassphrase: NETWORK_PASSPHRASE,
   rpcUrl: RPC_URL,
-  ...(w ? { publicKey: w.address, signTransaction: w.signTransaction } : {}),
+  ...(w && w.kind !== "passkey" ? { publicKey: w.address, signTransaction: w.signTransaction } : {}),
+  ...(w && w.kind === "passkey" ? { publicKey: DEPLOYMENT.admin } : {}),
 });
 
 export const till = (id: string, w?: Wallet) => new TillClient({ contractId: id, ...base(w) });
 export const capital = (w?: Wallet) => new CapitalClient({ contractId: DEPLOYMENT.capital, ...base(w) });
 export const factory = (w?: Wallet) => new FactoryClient({ contractId: DEPLOYMENT.factory, ...base(w) });
 
-/** Result of a write: the value returned by the contract and the tx hash. */
+/**
+ * Signs and submits a contract call. Returns the tx hash and, for browser/demo
+ * wallets, the value returned by the contract (passkey submissions go through
+ * the relayer, which only reports the hash).
+ */
 export async function send<T>(
-  p: Promise<{ signAndSend: () => Promise<{ result: T; sendTransactionResponse?: { hash: string } }> }>,
-): Promise<{ result: T; hash?: string }> {
+  p: Promise<contract.AssembledTransaction<T>>,
+  wallet?: Wallet,
+): Promise<{ result?: T; hash?: string }> {
   const tx = await p;
+  if (wallet?.submit) {
+    const { hash } = await wallet.submit(tx as contract.AssembledTransaction<unknown>);
+    return { hash };
+  }
   const sent = await tx.signAndSend();
   return { result: sent.result, hash: sent.sendTransactionResponse?.hash };
 }

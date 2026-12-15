@@ -3,7 +3,7 @@
 //  * a "demo wallet": a throwaway TESTNET key kept in this browser's localStorage,
 //    so anyone can try the full flow without installing anything. One per role,
 //    so a single browser can act as merchant, customer and lender.
-import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Keypair, TransactionBuilder, type contract } from "@stellar/stellar-sdk";
 import { StellarWalletsKit, Networks } from "@creit.tech/stellar-wallets-kit";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import { NETWORK_PASSPHRASE } from "./config";
@@ -12,12 +12,14 @@ import { addTrustline, friendbot, hasTrustline, accountExists } from "./chain";
 export type Role = "merchant" | "customer" | "lender";
 
 export interface Wallet {
-  kind: "extension" | "demo";
+  kind: "extension" | "demo" | "passkey";
   address: string;
   signTransaction: (
     xdr: string,
     opts?: { networkPassphrase?: string; address?: string },
   ) => Promise<{ signedTxXdr: string; signerAddress?: string }>;
+  /** Passkey wallets submit contract calls themselves (signed by the smart account, fee sponsored). */
+  submit?: (tx: contract.AssembledTransaction<unknown>) => Promise<{ hash?: string }>;
 }
 
 let kitReady = false;

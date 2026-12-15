@@ -1,0 +1,99 @@
+// Fee-sponsoring relayer for passkey (smart-account) wallets.
+//
+// Smart Account Kit signs the authorization entries with the user's passkey and
+// POSTs { func, auth } (base64 XDR). A smart-account wallet is a contract and
+// cannot pay network fees, so this endpoint wraps the call in a transaction
+// whose source is the SPONSOR account, pays the fee and submits it.
+//
+// To keep the sponsor from paying for arbitrary transactions it only accepts:
+//   * calls to the deployment's token, Capital vault or Factory,
+//   * calls to a till running our Till code (checked by on-chain wasm hash),
+//   * creating a smart account from the allowed account wasm.
+// Response shape follows what Smart Account Kit's RelayerClient expects.
+import { createHash } from "node:crypto";
+import { Address, Keypair, Operation, StrKey, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
+
+export interface RelayConfig {
+  server: rpc.Server;
+  passphrase: string;
+  sponsor: Keypair;
+  allowedContracts: string[];
+  tillWasmHash: string;
+  accountWasmHashes: string[];
+}
+
+const wasmHashCache = new Map<string, string>();
+
+async function wasmHashOf(server: rpc.Server, contractId: string): Promise<string | null> {
+  if (wasmHashCache.has(contractId)) return wasmHashCache.get(contractId)!;
+  try {
+    const wasm = await server.getContractWasmByContractId(contractId);
+    const h = createHash("sha256").update(wasm).digest("hex");
+    wasmHashCache.set(contractId, h);
+    return h;
+  } catch {
+    return null;
+  }
+}
+
+async function check(cfg: RelayConfig, func: xdr.HostFunction): Promise<string | null> {
+  // SDK 17 XDR values are discriminated unions keyed by `type`.
+  if (func.type === "hostFunctionTypeInvokeContract") {
+    const target = Address.fromScAddress(func.invokeContract.contractAddress).toString();
+    if (!StrKey.isValidContract(target)) return "Only contract calls are sponsored";
+    if (cfg.allowedContracts.includes(target)) return null;
+    const h = await wasmHashOf(cfg.server, target);
+    if (h === cfg.tillWasmHash) return null;
+    return `Calls to ${target} are not sponsored`;
+  }
+  if (func.type === "hostFunctionTypeCreateContractV2") {
+    const exe = func.createContractV2.executable;
+    if (exe.type !== "contractExecutableWasm") return "Only wasm deployments are sponsored";
+    const h = Buffer.from(exe.wasmHash.toBytes()).toString("hex");
+    return cfg.accountWasmHashes.includes(h) ? null : "Only smart-account wallets can be created";
+  }
+  return "Unsupported host function";
+}
+
+let queue: Promise<unknown> = Promise.resolve(); // one sponsor account -> one sequence at a time
+
+export async function relay(cfg: RelayConfig, body: { func?: string; auth?: string[] }) {
+  if (typeof body.func !== "string" || !Array.isArray(body.auth)) {
+    return { status: 400, json: { success: false, error: "Expected { func, auth }" } };
+  }
+  let func: xdr.HostFunction;
+  let auth: xdr.SorobanAuthorizationEntry[];
+  try {
+    func = xdr.HostFunction.fromXDR(body.func, "base64");
+    auth = body.auth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
+  } catch {
+    return { status: 400, json: { success: false, error: "Invalid XDR" } };
+  }
+  const denied = await check(cfg, func);
+  if (denied) return { status: 403, json: { success: false, error: denied } };
+
+  const job = queue.then(async () => {
+    const source = await cfg.server.getAccount(cfg.sponsor.publicKey());
+    const tx = new TransactionBuilder(source, { fee: "10000", networkPassphrase: cfg.passphrase })
+      .addOperation(Operation.invokeHostFunction({ func, auth }))
+      .setTimeout(60)
+      .build();
+    // Simulation fills in resources; existing (passkey-signed) auth entries are kept.
+    const prepared = await cfg.server.prepareTransaction(tx);
+    prepared.sign(cfg.sponsor);
+    const sent = await cfg.server.sendTransaction(prepared);
+    if (sent.status === "ERROR") throw new Error("Transaction rejected by the network");
+    const res = await cfg.server.pollTransaction(sent.hash, { attempts: 30 });
+    if (res.status !== "SUCCESS") throw new Error(`Transaction ${res.status}`);
+    return sent.hash;
+  });
+  queue = job.catch(() => undefined);
+  try {
+    const hash = await job;
+    return { status: 200, json: { success: true, data: { hash, status: "SUCCESS" } } };
+  } catch (e) {
+    const msg = (e as Error).message ?? String(e);
+    console.error("relay error:", msg.slice(0, 300));
+    return { status: 502, json: { success: false, error: msg.slice(0, 300) } };
+  }
+}

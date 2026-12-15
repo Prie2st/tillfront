@@ -10,6 +10,7 @@ import {
   type Wallet,
 } from "../lib/wallet";
 import { addTrustline, hasTrustline } from "../lib/chain";
+import { connectExistingPasskey, createPasskeyWallet, disconnectPasskey, restorePasskeyWallet } from "../lib/passkey";
 import { explain } from "../lib/contracts";
 import { shortAddr } from "../lib/money";
 
@@ -35,6 +36,28 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
       setWallet(w);
     } catch (e) {
       setError(explain(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function usePasskey(mode: "new" | "existing") {
+    setError(null);
+    try {
+      setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
+      const restored = mode === "new" ? await restorePasskeyWallet().catch(() => null) : null;
+      const w = restored ?? (mode === "new" ? await createPasskeyWallet() : await connectExistingPasskey());
+      rememberChoice(role, "passkey");
+      setWallet(w);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(
+        /NotAllowed|abort|cancel/i.test(msg)
+          ? "Passkey request was cancelled."
+          : /not supported|PublicKeyCredential/i.test(msg)
+            ? "This browser can't create passkeys. Try another option."
+            : explain(e),
+      );
     } finally {
       setBusy(null);
     }
@@ -69,11 +92,17 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
   }
 
   useEffect(() => {
-    if (rememberedChoice(role) === "demo") void useDemo();
+    const choice = rememberedChoice(role);
+    if (choice === "demo") void useDemo();
+    if (choice === "passkey")
+      void restorePasskeyWallet()
+        .then((w) => w && setWallet(w))
+        .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
   function disconnect() {
+    if (wallet?.kind === "passkey") void disconnectPasskey();
     rememberChoice(role, null);
     setWallet(null);
   }
@@ -89,8 +118,21 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
     return (
       <div className="card gate">
         <p>{ROLE_TEXT[role]}</p>
+        {role === "customer" && (
+          <div style={{ marginBottom: 12 }}>
+            <button className="primary big" disabled={!!busy} onClick={() => usePasskey("new")}>
+              Pay with a passkey
+            </button>
+            <p className="muted small">
+              Face ID, fingerprint or Windows Hello. No app, no seed phrase, no network fees.{" "}
+              <button className="link" disabled={!!busy} onClick={() => usePasskey("existing")}>
+                I already have a passkey wallet
+              </button>
+            </p>
+          </div>
+        )}
         <div className="row">
-          <button className="primary" disabled={!!busy} onClick={useExtension}>
+          <button className={role === "customer" ? "" : "primary"} disabled={!!busy} onClick={useExtension}>
             Use a browser wallet
           </button>
           <button disabled={!!busy} onClick={useDemo}>
@@ -111,7 +153,8 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
     <>
       <div className="walletbar">
         <span>
-          {wallet.kind === "demo" ? "Demo wallet" : "Wallet"} <code title={wallet.address}>{shortAddr(wallet.address)}</code>
+          {wallet.kind === "demo" ? "Demo wallet" : wallet.kind === "passkey" ? "Passkey wallet" : "Wallet"}{" "}
+          <code title={wallet.address}>{shortAddr(wallet.address)}</code>
         </span>
         <span className="row">
           {wallet.kind === "demo" && (
