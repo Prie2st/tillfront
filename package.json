@@ -12,6 +12,7 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "demo": "node scripts/demo.mjs",
     "build:contracts": "bash scripts/build.sh",
     "test:contracts": "bash scripts/test.sh",
     "bindings": "bash scripts/bindings.sh",

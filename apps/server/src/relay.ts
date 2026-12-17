@@ -57,7 +57,18 @@ async function check(cfg: RelayConfig, func: xdr.HostFunction): Promise<string |
   return "Unsupported host function";
 }
 
-let queue: Promise<unknown> = Promise.resolve(); // one sponsor account -> one sequence at a time
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `fn` after every earlier job. Everything the API submits goes through
+ * here, so one account (e.g. the demo's shared faucet/sponsor key) never has
+ * two transactions racing for the same sequence number.
+ */
+export function enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  const job = queue.then(fn);
+  queue = job.catch(() => undefined);
+  return job;
+}
 
 export async function relay(cfg: RelayConfig, body: { func?: string; auth?: string[] }) {
   if (typeof body.func !== "string" || !Array.isArray(body.auth)) {
@@ -74,7 +85,7 @@ export async function relay(cfg: RelayConfig, body: { func?: string; auth?: stri
   const denied = await check(cfg, func);
   if (denied) return { status: 403, json: { success: false, error: denied } };
 
-  const job = queue.then(async () => {
+  const job = enqueue(async () => {
     const source = await cfg.server.getAccount(cfg.sponsor.publicKey());
     const tx = new TransactionBuilder(source, { fee: "10000", networkPassphrase: cfg.passphrase })
       .addOperation(Operation.invokeHostFunction({ func, auth }))
@@ -89,7 +100,6 @@ export async function relay(cfg: RelayConfig, body: { func?: string; auth?: stri
     if (res.status !== "SUCCESS") throw new Error(`Transaction ${res.status}`);
     return sent.hash;
   });
-  queue = job.catch(() => undefined);
   try {
     const hash = await job;
     return { status: 200, json: { success: true, data: { hash, status: "SUCCESS" } } };

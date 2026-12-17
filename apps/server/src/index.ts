@@ -29,7 +29,7 @@ import {
   nativeToScVal,
   rpc,
 } from "@stellar/stellar-sdk";
-import { relay, type RelayConfig } from "./relay.js";
+import { enqueue, relay, type RelayConfig } from "./relay.js";
 import { Indexer } from "./indexer.js";
 
 const env = process.env;
@@ -78,7 +78,6 @@ const relayConfig: RelayConfig | null = sponsor
   : null;
 const lastGrant = new Map<string, number>();
 const relayHits = new Map<string, number[]>();
-let busy: Promise<unknown> = Promise.resolve(); // serialize: one source account, one sequence
 
 async function sendTokens(to: string): Promise<string> {
   if (!faucet) throw new Error("Faucet not configured");
@@ -173,8 +172,7 @@ app.post("/api/faucet", async (c) => {
     return c.json({ error: "Already sent recently. Try again in a few minutes." }, 429);
   }
   lastGrant.set(address, Date.now());
-  const job = busy.then(() => sendTokens(address));
-  busy = job.catch(() => undefined);
+  const job = enqueue(() => sendTokens(address));
   try {
     const hash = await job;
     return c.json({ hash, amount: AMOUNT.toString() });

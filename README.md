@@ -4,7 +4,9 @@
 
 Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail) (December 2026).
 
-> **Status: work in progress.** The smart contracts and their tests are done. Testnet deployment, the web app (till, QR/NFC payment page, dashboards) and the end-to-end demo are being built now. This README is updated as each part lands. See [What works today](#what-works-today).
+**Try it:** `npm run demo` (Node 22.13+), then open the URL it prints. See [Run the demo](#run-the-demo-one-command).
+
+> **Status:** contracts, web app, passkeys, cross-chain deposits and the indexer run on Stellar testnet. The final testnet deployment (after the December testnet reset) is still to come. See [What works today](#what-works-today) for what was tested and what wasn't.
 
 ---
 
@@ -116,6 +118,23 @@ The app reads a till's history from the indexer and fills in the last few second
 - [x] Event indexer: backfilled the testnet deployment from its first ledger (3 tills, 31 events, back to the first vault deposit on Dec 15), resumes after a restart, and the app falls back to the RPC when the API is down
 
 ## How to run
+
+### Run the demo (one command)
+
+```bash
+npm run demo
+```
+
+Needs only **Node.js 22.13+** (no Rust, no Stellar CLI, no wallet). It:
+
+1. installs dependencies and builds the contract clients (first run only),
+2. checks that the contracts in [`deployments/testnet.json`](deployments/testnet.json) are live on testnet,
+3. sets up the API's testnet account: yours if `FAUCET_SECRET` / `SPONSOR_SECRET` are in the environment or `.env`; otherwise it creates one, funds it with friendbot, and borrows 200 of Blend's test USDC against 3,000 test XLM so the in-app faucet works. The key is kept in `apps/server/data/demo-keys.json` (git-ignored) and reused next time,
+4. starts the API (faucet, fee relayer for passkey wallets, event indexer) and the web app on free ports, and prints the URL. Ctrl+C stops both.
+
+Then open `/merchant` (pick **Try with a demo wallet** or a passkey), open a till, ring up a sale, open the payment page from the QR screen and pay it. `/lend` shows the vault, every merchant and the vault's activity.
+
+The rest of this section is for building and deploying the contracts yourself.
 
 ### Prerequisites
 - Rust (stable) with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
