@@ -60,14 +60,72 @@ const RETENTION_LEDGERS = 120_000;
 /** Ledgers per getEvents query: the RPC scans a bounded range per request. */
 const WINDOW = 10_000;
 
+/** Where a history came from: our indexer (complete) or the public RPC (about 7 days). */
+export type HistorySource = "indexer" | "rpc";
+
+interface IndexedEvent {
+  ledger: number;
+  time: string;
+  tx: string;
+  kind: string;
+  data: Record<string, string | number | null>;
+}
+
+function fromIndexed(e: IndexedEvent): Dated<TillEvent> | null {
+  const d = e.data;
+  const n = (k: string) => BigInt(String(d[k] ?? 0));
+  const meta = { ledger: e.ledger, time: new Date(e.time), tx: e.tx };
+  switch (e.kind) {
+    case "paid":
+      return { kind: "paid", order: n("order_id"), payer: String(d.payer), amount: n("amount"), tip: n("tip"), repaid: n("repaid"), ...meta };
+    case "received":
+      return { kind: "received", amount: n("amount"), repaid: n("repaid"), ...meta };
+    case "refunded":
+      return { kind: "refunded", order: n("order_id"), to: String(d.to), amount: n("amount"), ...meta };
+    case "withdrawn":
+      return { kind: "withdrawn", to: String(d.to), amount: n("amount"), ...meta };
+    case "invested":
+      return { kind: "invested", amount: n("amount"), ...meta };
+    case "divested":
+      return { kind: "divested", amount: n("amount"), ...meta };
+    default:
+      return null;
+  }
+}
+
 /**
- * The till's events, oldest first, from the deployment's start ledger (or the
- * RPC retention window, whichever is later). Walks the range in windows and
- * pages within each.
+ * The till's events, oldest first. Uses our indexer (`/api/tills/:id/events`)
+ * for everything it has stored, then the public RPC for the few ledgers it
+ * hasn't reached yet. Without the indexer, falls back to the RPC alone, which
+ * only reaches back about 7 days.
  */
-export async function tillHistory(tillId: string, max = 2000): Promise<Dated<TillEvent>[]> {
+export async function tillHistory(tillId: string): Promise<Dated<TillEvent>[]> {
+  return (await tillHistoryWithSource(tillId)).events;
+}
+
+export async function tillHistoryWithSource(
+  tillId: string,
+): Promise<{ events: Dated<TillEvent>[]; source: HistorySource }> {
+  try {
+    const r = await fetch(`/api/tills/${tillId}/events`);
+    if (r.ok) {
+      const j = (await r.json()) as { indexedLedger: number; events: IndexedEvent[] };
+      if (j.indexedLedger > 0) {
+        const stored = j.events.map(fromIndexed).filter((e): e is Dated<TillEvent> => !!e);
+        const tail = await rpcHistory(tillId, j.indexedLedger + 1);
+        return { events: [...stored, ...tail], source: "indexer" };
+      }
+    }
+  } catch {
+    // no API: fall through to the RPC
+  }
+  return { events: await rpcHistory(tillId), source: "rpc" };
+}
+
+/** Events straight from the RPC, from `fromLedger` (default: as far back as it keeps). */
+async function rpcHistory(tillId: string, fromLedger?: number, max = 2000): Promise<Dated<TillEvent>[]> {
   const latest = (await server.getLatestLedger()).sequence;
-  const first = Math.max(DEPLOYMENT.startLedger ?? 0, latest - RETENTION_LEDGERS + 100);
+  const first = Math.max(fromLedger ?? 0, DEPLOYMENT.startLedger ?? 0, latest - RETENTION_LEDGERS + 100);
   const out: Dated<TillEvent>[] = [];
   for (let from = first; from <= latest && out.length < max; from += WINDOW) {
     const to = Math.min(from + WINDOW, latest + 1);

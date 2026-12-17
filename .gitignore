@@ -12,3 +12,4 @@ wasm/
 apps/keeper/data/
 .claude/
 *.tsbuildinfo
+apps/server/data/

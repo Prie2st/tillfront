@@ -2,7 +2,7 @@
   "name": "@tillfront/server",
   "version": "0.1.0",
   "private": true,
-  "description": "Small API for the demo: a rate-limited test-USDC faucet. Later also the indexer and fee-sponsorship proxy.",
+  "description": "Demo API: test-USDC faucet, fee relayer for passkey wallets, and the event indexer (SQLite).",
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",

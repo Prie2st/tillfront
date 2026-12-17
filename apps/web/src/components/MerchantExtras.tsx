@@ -6,7 +6,7 @@ import { explain, send, till } from "../lib/contracts";
 import { EXPLORER_TX } from "../lib/config";
 import { CURRENCIES, isCurrency, saveCurrency, savedCurrency, type Currency } from "../lib/fx";
 import { shortAddr, toUnits, usd } from "../lib/money";
-import { download, historyCsv, tillHistory, tillInfo, type Dated, type TillEvent } from "../lib/tillinfo";
+import { download, historyCsv, tillHistoryWithSource, tillInfo, type Dated, type TillEvent } from "../lib/tillinfo";
 import type { Wallet } from "../lib/wallet";
 
 /** Shop name, display currency and staff phones. */
@@ -111,8 +111,8 @@ export function ActivityCard({
 }) {
   const { data, error, refresh } = usePoll(
     async () => {
-      const [info, events] = await Promise.all([tillInfo(tillId), tillHistory(tillId)]);
-      return { info, events };
+      const [info, h] = await Promise.all([tillInfo(tillId), tillHistoryWithSource(tillId)]);
+      return { info, events: h.events, source: h.source };
     },
     15000,
     [tillId],
@@ -166,7 +166,11 @@ export function ActivityCard({
           Show more
         </button>
       )}
-      <p className="muted small">From the till's on-chain events (the public RPC keeps about 7 days).</p>
+      <p className="muted small">
+        {data.source === "indexer"
+          ? "Full history from the till's on-chain events, kept by the Tillfront indexer."
+          : "From the till's on-chain events. The indexer isn't reachable, so this covers about the last 7 days (what the public RPC keeps)."}
+      </p>
     </div>
   );
 }

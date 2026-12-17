@@ -4,11 +4,16 @@
 //   token from the FAUCET_SECRET account. Testnet only, rate limited per address.
 // POST /api/relay  { func, auth } -> fee-sponsored submission for passkey wallets (see relay.ts)
 // GET  /api/health              -> { ok, faucet, sponsor, token }
+// GET  /api/indexer             -> indexer status (see indexer.ts)
+// GET  /api/tills               -> every till with its merchant and totals
+// GET  /api/tills/:id/events    -> a till's full event history (?after=<ledger>)
+// GET  /api/capital/events      -> latest vault activity (advances, repayments, deposits…)
 //
 // Env: FAUCET_SECRET (a testnet account holding the token), SPONSOR_SECRET (a
 // funded testnet account that pays fees for passkey wallets), DEPLOYMENT
 // (default ../../deployments/testnet.json), PORT (8787), FAUCET_AMOUNT (250000000 = 25 USDC),
-// ACCOUNT_WASM_HASHES (comma-separated smart-account wasm hashes allowed for wallet creation).
+// ACCOUNT_WASM_HASHES (comma-separated smart-account wasm hashes allowed for wallet creation),
+// INDEXER (set to 0 to turn the event indexer off), INDEX_DB (default data/index-<network>.db).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Hono } from "hono";
@@ -25,6 +30,7 @@ import {
   rpc,
 } from "@stellar/stellar-sdk";
 import { relay, type RelayConfig } from "./relay.js";
+import { Indexer } from "./indexer.js";
 
 const env = process.env;
 const deployment = JSON.parse(
@@ -36,6 +42,7 @@ const deployment = JSON.parse(
   factory: string;
   tillWasmHash: string;
   previousTillWasmHashes?: string[];
+  startLedger: number;
   cctp?: { forwarder: string; swap: string | null };
 };
 if (deployment.network !== "testnet") throw new Error("The faucet only runs on testnet.");
@@ -96,7 +103,47 @@ async function sendTokens(to: string): Promise<string> {
   return sent.hash;
 }
 
+const indexer =
+  env.INDEXER === "0"
+    ? null
+    : new Indexer({
+        server,
+        dbPath: resolve(env.INDEX_DB ?? `data/index-${deployment.network}.db`),
+        startLedger: deployment.startLedger,
+        factory: deployment.factory,
+        capital: deployment.capital,
+        extra: deployment.cctp?.swap ? [deployment.cctp.swap] : [],
+      });
+if (indexer) void indexer.run();
+
 const app = new Hono();
+
+const isContract = (id: string) => StrKey.isValidContract(id);
+
+app.get("/api/indexer", (c) => {
+  if (!indexer) return c.json({ error: "Indexer is off" }, 503);
+  return c.json(indexer.status());
+});
+
+app.get("/api/tills", (c) => {
+  if (!indexer) return c.json({ error: "Indexer is off" }, 503);
+  return c.json({ indexedLedger: indexer.indexedLedger(), tills: indexer.tillTotals() });
+});
+
+app.get("/api/tills/:id/events", (c) => {
+  if (!indexer) return c.json({ error: "Indexer is off" }, 503);
+  const id = c.req.param("id");
+  if (!isContract(id)) return c.json({ error: "Invalid till" }, 400);
+  const after = Number(c.req.query("after") ?? 0) || 0;
+  return c.json({ indexedLedger: indexer.indexedLedger(), events: indexer.eventsOf(id, { afterLedger: after }) });
+});
+
+app.get("/api/capital/events", (c) => {
+  if (!indexer) return c.json({ error: "Indexer is off" }, 503);
+  const limit = Math.min(200, Number(c.req.query("limit") ?? 50) || 50);
+  const kinds = ["deposit", "withdraw", "advance", "repayment", "repaid_in_full", "written_off"];
+  return c.json({ indexedLedger: indexer.indexedLedger(), events: indexer.latestOf(deployment.capital, kinds, limit) });
+});
 
 app.get("/api/health", (c) =>
   c.json({ ok: true, faucet: faucet?.publicKey() ?? null, sponsor: sponsor?.publicKey() ?? null, token: deployment.token }),

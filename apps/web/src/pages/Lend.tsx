@@ -2,6 +2,7 @@ import { useState } from "react";
 import { WalletGate } from "../components/WalletGate";
 import { Stat, TxLink, useAction, usePoll } from "../components/ui";
 import { CrossChainDeposit } from "../components/CrossChain";
+import { VaultActivity } from "../components/VaultActivity";
 import { capital, explain, send, usdcSwap } from "../lib/contracts";
 import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
@@ -56,6 +57,7 @@ export function Lend() {
         </p>
       </div>
       <WalletGate role="lender">{(w) => <Position wallet={w} />}</WalletGate>
+      <VaultActivity />
       <div className="card">
         <h2>Risks</h2>
         <p className="muted small">

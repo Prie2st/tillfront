@@ -88,6 +88,18 @@ If the page is closed mid-transfer, it picks the transfer up again on the next v
 
 Older tills keep the code they were opened with; the app checks `version()` and only offers tips, refunds and the shop name on tills that have them ([`scripts/upgrade-till.sh`](scripts/upgrade-till.sh) ships new till code to the Factory).
 
+## Indexer: history beyond the RPC's 7 days
+
+The public Stellar RPC keeps about 7 days of contract events. The API server includes an indexer ([`apps/server/src/indexer.ts`](apps/server/src/indexer.ts)) that follows the deployment from its first ledger and stores every event in SQLite (Node's built-in `node:sqlite`, no extra service):
+
+- In each window of ledgers it reads the Factory, the Capital vault and the USDC swap first (a `till_created` event adds the till to its watch list), then every known till, up to 25 contracts per RPC request.
+- Events are stored once, keyed by their RPC id, with topic and data fields flattened into JSON. Restarting resumes from the last indexed ledger. A new deployment (different Factory) starts a fresh index.
+- If it was stopped for longer than the RPC keeps events, it records the missing range as a gap (`GET /api/indexer`) instead of pretending to be complete.
+
+Endpoints: `GET /api/indexer` (status), `GET /api/tills` (every till with all-time sales, tips, refunds, orders), `GET /api/tills/:id/events` (a till's full history), `GET /api/capital/events` (advances, repayments, deposits, withdrawals).
+
+The app reads a till's history from the indexer and fills in the last few seconds from the RPC, so activity, receipts and CSV exports cover the till's whole life. If the API isn't running it falls back to the RPC alone and says so on the page. The lender page lists every merchant with its sales and the vault's activity.
+
 ## What works today
 
 - [x] Till, Capital vault, Factory and mock pool contracts
@@ -101,14 +113,14 @@ Older tills keep the code they were opened with; the app checks `version()` and 
 - [x] Passkey wallets with sponsored fees for merchants, customers and lenders. The relayer is tested on testnet (a sponsored payment [went through](https://stellar.expert/explorer/testnet/tx/94ebc7b42b41bf83148c3b7b24ea2e873215f9f4ce14b56f72779fa2783b43bb); calls outside the allow-list are refused). **Not yet done by a person:** creating a passkey and paying with it, which needs a real biometric prompt.
 - [x] Circle CCTP deposits from Base / Ethereum / Arbitrum Sepolia into a Stellar wallet, then paying a till or funding the vault with them. Checked on testnet: the USDC swap pays a till with Circle's USDC in one transaction, with the automatic advance repayment ([tx](https://stellar.expert/explorer/testnet/tx/1f3b7ac51eeec65810ca27cbac55905f8bcc05d259aab577e132a30ac147cce8)); the relayer submits `mint_and_forward` to Circle's forwarder; Base Sepolia's TokenMessengerV2 accepts our burn call to Stellar (simulated). **Not yet run end to end** with a real burn from an EVM wallet.
 - [x] Shop counter features, clicked through on testnet with a demo wallet: opened a v2 till, set the shop name, picked BRL, paired a staff terminal, rang up $4 there, paid it with a 10% tip ([tx](https://stellar.expert/explorer/testnet/tx/673dbfbf08a3dbffa2a446593d85d1425095e561371418270e95e7926b31ed14)), the terminal showed the payment and tip, receipt with BRL amount, $1 partial refund from the activity list ([tx](https://stellar.expert/explorer/testnet/tx/2462108f0a7434aa61473dc17d3f29bf25baeb7ab0b301f53fad2c7e28393b00)), CSV export.
-- [ ] Event indexer for history beyond the RPC's 7-day window (activity, receipts' transaction links and the CSV currently cover about 7 days)
+- [x] Event indexer: backfilled the testnet deployment from its first ledger (3 tills, 31 events, back to the first vault deposit on Dec 15), resumes after a restart, and the app falls back to the RPC when the API is down
 
 ## How to run
 
 ### Prerequisites
 - Rust (stable) with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
 - [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.0.1+
-- Node.js 22.12+
+- Node.js 22.13+
 - bash (on Windows: Git Bash)
 
 ### Build and test the contracts
@@ -136,7 +148,7 @@ npm run bindings && npm run build:clients     # typed clients from ./wasm (after
 FAUCET_SECRET=<testnet account holding the token> SPONSOR_SECRET=<funded testnet account> npm run api
 npm run web                                    # http://localhost:5173
 ```
-If port 8787 is taken, run the API with `PORT=8788` and the web app with `API_PORT=8788`.
+If port 8787 is taken, run the API with `PORT=8788` and the web app with `API_PORT=8788`. The indexer starts with the API and keeps its database in `apps/server/data/` (`INDEX_DB` to move it, `INDEXER=0` to turn it off).
 
 Cross-chain deposits need an EVM wallet (MetaMask, Rabby) on Base, Ethereum or Arbitrum Sepolia with a little test ETH for gas, and test USDC from [faucet.circle.com](https://faucet.circle.com).
 
@@ -171,6 +183,7 @@ export CARGO_TARGET_DIR=C:/rust-target
 - **Two testnet USDCs.** CCTP mints Circle's test USDC; our tills use Blend's. The [`usdc_swap`](contracts/usdc_swap/src/lib.rs) contract bridges them 1:1 from a reserve we fund. On mainnet it isn't needed.
 - **Refunds and advances.** The advance repayment already taken from a refunded sale stays with the vault; the merchant bears it.
 - **Staff pairing is a link.** Anyone with the pairing link can show payment QR codes for the shop. That can't take money from the merchant (payments only go into the till), but the link should be treated like a shop key card.
+- **One indexer, one process.** The indexer runs inside the API server with a local SQLite file. That suits a demo and a single small deployment; a busy production deployment would run it as its own service with a hosted database.
 - **Exchange rates are for display.** Reflector's testnet feed covers 8 currencies (no NGN or KES there yet).
 - **Period boundaries.** A till buckets sales by period. If a period ends between a transaction's simulation and its execution, the transaction fails once; the app re-simulates and retries.
 - **Bypass risk.** Repayment is enforced on all money that reaches the till. A merchant could still ask customers to pay a different address. Like card-processor merchant cash advances (Stripe Capital, Shopify Capital), the protection is economic: limits grow with history, and bypassing loses access to future credit. The admin can write off and block a till.

@@ -115,3 +115,6 @@ select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid
   body { background: #fff; }
   .card { box-shadow: none; border: none; }
 }
+.table { width: 100%; border-collapse: collapse; font-size: 0.95em; }
+.table th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.table td { padding: 8px 4px; border-bottom: 1px solid var(--line); }
