@@ -11,6 +11,8 @@
 #   PERIOD_SECS   length of one sales period (default 3600 = 1 hour, so the
 #                 advance flow can be demoed in a day; production would use 604800)
 #   BLEND_POOL / BLEND_USDC   override the Blend addresses read from blend-utils
+#   FX_ORACLE     Reflector fiat oracle for local-currency prices (testnet default below)
+#   CCTP          on testnet, 1 (default) also runs scripts/deploy-cctp.sh; 0 skips it
 #
 # Creating and funding the admin identity is a separate, explicit step:
 #   stellar keys generate tillfront-admin --network testnet --fund
@@ -21,6 +23,8 @@ NETWORK="${NETWORK:-testnet}"
 ADMIN="${ADMIN:-tillfront-admin}"
 YIELD="${YIELD:-blend}"
 PERIOD_SECS="${PERIOD_SECS:-3600}"
+# Reflector fiat exchange rates (SEP-40, base USD) on testnet.
+FX_ORACLE="${FX_ORACLE:-$([ "$NETWORK" = testnet ] && echo CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W)}"
 OUT="deployments/$NETWORK.json"
 BLEND_CONTRACTS_URL="https://raw.githubusercontent.com/blend-capital/blend-utils/main/testnet.contracts.json"
 
@@ -111,8 +115,13 @@ cat > "$OUT" <<JSON
   "factory": "$FACTORY",
   "tillWasmHash": "$TILL_HASH",
   "periodSecs": $PERIOD_SECS,
+  "fxOracle": "$FX_ORACLE",
   "capitalConfig": $CAPITAL_CONFIG
 }
 JSON
 say "Done -> $OUT"
 cat "$OUT"
+
+if [ "$NETWORK" = testnet ] && [ "${CCTP:-1}" = 1 ]; then
+  ./scripts/deploy-cctp.sh
+fi

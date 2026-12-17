@@ -6,7 +6,7 @@ Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hac
 
 **Try it:** `npm run demo` (Node 22.13+), then open the URL it prints. See [Run the demo](#run-the-demo-one-command).
 
-> **Status:** contracts, web app, passkeys, cross-chain deposits and the indexer run on Stellar testnet. The final testnet deployment (after the December testnet reset) is still to come. See [What works today](#what-works-today) for what was tested and what wasn't.
+> **Status:** deployed on Stellar testnet (contract IDs and transactions [below](#on-testnet)). Contracts, web app, passkeys, cross-chain deposits and the indexer all run there. See [What works today](#what-works-today) for what was tested and what wasn't.
 
 ---
 
@@ -102,6 +102,47 @@ Endpoints: `GET /api/indexer` (status), `GET /api/tills` (every till with all-ti
 
 The app reads a till's history from the indexer and fills in the last few seconds from the RPC, so activity, receipts and CSV exports cover the till's whole life. If the API isn't running it falls back to the RPC alone and says so on the page. The lender page lists every merchant with its sales and the vault's activity.
 
+## On testnet
+
+Deployed 2026-12-17 ([`deployments/testnet.json`](deployments/testnet.json)), 1-hour sales periods. Stellar has [no testnet reset scheduled](https://developers.stellar.org/docs/networks) for the rest of 2026.
+
+| Contract | ID |
+|---|---|
+| Capital vault | [`CDPZAOVZFAY3Y4G2S2YJYUSUAESB2DE2DSVAP2UFQ7AMUPIYOTILP72A`](https://stellar.expert/explorer/testnet/contract/CDPZAOVZFAY3Y4G2S2YJYUSUAESB2DE2DSVAP2UFQ7AMUPIYOTILP72A) |
+| Factory | [`CBM2ZMKGA3TVUM5ESTCDHKTLSDJ7V7HRTZERZL7SCQXFNFOLPMKTCLHZ`](https://stellar.expert/explorer/testnet/contract/CBM2ZMKGA3TVUM5ESTCDHKTLSDJ7V7HRTZERZL7SCQXFNFOLPMKTCLHZ) |
+| Till code (wasm hash) | `7720576d34d1edc59b63a26bc94e7306bb9057bb89844b9be9864173f6e4871a` |
+| USDC swap (testnet only) | [`CA25MKVO7MAT2L7YQ6R3PWIODU6KGBNZWOZJFNXBMTCVKY2V7GE27JFM`](https://stellar.expert/explorer/testnet/contract/CA25MKVO7MAT2L7YQ6R3PWIODU6KGBNZWOZJFNXBMTCVKY2V7GE27JFM) |
+| Showcase till "Tillfront Demo Café" | [`CDIUJKXW67ZFO452B2WQY7Q23FSXTKZJCW77RM4XIZ4XKBB552VSLLSB`](https://stellar.expert/explorer/testnet/contract/CDIUJKXW67ZFO452B2WQY7Q23FSXTKZJCW77RM4XIZ4XKBB552VSLLSB) |
+| Blend testnet pool (not ours) | [`CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF) |
+| Circle CCTP forwarder (not ours) | [`CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`](https://stellar.expert/explorer/testnet/contract/CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ) |
+| Reflector fiat oracle (not ours) | [`CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`](https://stellar.expert/explorer/testnet/contract/CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W) |
+
+Transactions on this deployment:
+
+| What | Transaction |
+|---|---|
+| Deploy the Capital vault | [`b5c9cf8c…`](https://stellar.expert/explorer/testnet/tx/b5c9cf8c54b56297629f5ca01565fbccb479002803a9c49d16deb96f753bafbb) |
+| Deploy the Factory | [`b7072cf4…`](https://stellar.expert/explorer/testnet/tx/b7072cf493cbe23b2f29bb3b95956245f5857fde04b12172a21aab57515a3594) |
+| Link vault and factory | [`60b0f7cb…`](https://stellar.expert/explorer/testnet/tx/60b0f7cbec5a70e4d5b523c1ff8b91424a97fcc0db83e3cf2836761eccec63ed) |
+| Lender deposits 200 USDC | [`e655d687…`](https://stellar.expert/explorer/testnet/tx/e655d6878665892a162d7a6f1cade8bacdb1ae8b7f0887907ef201016b730145) |
+| Merchant opens a till | [`a395eb56…`](https://stellar.expert/explorer/testnet/tx/a395eb565b3819a2e6c494ae6877ec1eac0c8d7dca4037ca339a18cc939fc0ed) |
+| Merchant names the shop | [`3e4f677e…`](https://stellar.expert/explorer/testnet/tx/3e4f677e9a7b25ebac4bdd9e6b90dc5ae1693acfdcfd9b62710b8b8c7a25cff1) |
+| Customer pays $4.50 + $0.50 tip | [`0b8d00b4…`](https://stellar.expert/explorer/testnet/tx/0b8d00b452f39ee2998178c8d841cc24a2eddfde4d7e5ce09923151000692414) |
+| Customer pays $3 with Circle's USDC (the CCTP token), swapped in the same call | [`2d400709…`](https://stellar.expert/explorer/testnet/tx/2d400709094c13e5b0d3cfedfcd67c441636894754bb4454ad202b42ae76a6cc) |
+| Merchant refunds $0.50 | [`20ea42f7…`](https://stellar.expert/explorer/testnet/tx/20ea42f7c6b85868653ea50050407a44e5b913eb7ac53b63e8cdbb6da45aa18d) |
+| Idle balance into Blend (keep $2 ready) | [`60f3059b…`](https://stellar.expert/explorer/testnet/tx/60f3059b855e59a41ee960ae19b0be33e31325f6eb871c5cf1eb660bdf2b8c37), [`543abe45…`](https://stellar.expert/explorer/testnet/tx/543abe4558df8d86ea2f3023c969c8e4bc55a7b7d6f7baf2b6e44019ecdf8a75) |
+
+The cash advance needs sales in 2 of the last 4 periods, so on this deployment it unlocks after a merchant has sold in two different hours. The full advance cycle ran on the trial deployment of 2026-12-15 (still on testnet, record in [`deployments/testnet-trial-2026-12-15.json`](deployments/testnet-trial-2026-12-15.json), 60-second periods):
+
+| What (trial deployment) | Transaction |
+|---|---|
+| Merchant draws a $20 advance | [`02ce4c1e…`](https://stellar.expert/explorer/testnet/tx/02ce4c1ee932b27b4c18d96a7d92fd6e4d31f88b442d8a5b74b7fc0ed07a51e3) |
+| $30 sale: $3 repaid automatically | [`d0eb1e4c…`](https://stellar.expert/explorer/testnet/tx/d0eb1e4cd5d8595434967dadca5f9b235c0d9c5a2003fcb5c2e4a760abe79fe3) |
+| Plain transfer to the till, split by `sync` | [`8b884116…`](https://stellar.expert/explorer/testnet/tx/8b88411657eb95ac436b541ad3a11bc525308c90201bf07867dc0006e21eaef6), [`e743b445…`](https://stellar.expert/explorer/testnet/tx/e743b4459e36f1b3f102b75876fcb9516a1e43a4eac8daa1be4d581b7f652570) |
+| Withdrawal pulled back from Blend | [`3801e0d3…`](https://stellar.expert/explorer/testnet/tx/3801e0d31d9b1ae6b7fa3ebf3cda355129919a812619f72ef0b9907828cae0bb) |
+
+The trial's other transactions (passkey relayer, tips and refunds in the browser) are linked under "What works today".
+
 ## What works today
 
 - [x] Till, Capital vault, Factory and mock pool contracts
@@ -109,7 +150,7 @@ The app reads a till's history from the indexer and fills in the last few second
 - [x] Typed TypeScript clients generated from the contracts ([`packages/`](packages))
 - [x] Testnet deploy script ([`scripts/deploy.sh`](scripts/deploy.sh)) and keeper bot ([`apps/keeper`](apps/keeper))
 - [x] Full end-to-end run on testnet against the **real Blend pool** (trial deployment on 2026-12-15: till creation, LP deposit, payments, advance, automatic repayment from a sale and from a plain transfer, yield deposit into Blend, withdrawal back out of Blend), plus the keeper discovering the till and syncing a direct transfer. Reproducible with [`scripts/smoke.sh`](scripts/smoke.sh).
-- [ ] Final testnet deployment (after the December testnet reset, which wipes the trial; contract IDs and transaction hashes will be listed here)
+- [x] Clean testnet deployment on 2026-12-17 with a funded vault, a showcase till and real transactions ([On testnet](#on-testnet))
 - [x] Web app ([`apps/web`](apps/web)): merchant dashboard (balance, yield, sales history, advance offer and repayment progress, withdraw, keep-liquid setting), till keypad with payment QR / link, customer payment page, lender page with live vault stats. Clicked through end to end on testnet with demo wallets: open till, two QR payments, take advance, automatic repayment from the next sale, move idle balance into Blend, lender deposit.
 - [x] Demo wallets (throwaway testnet keys, auto-funded and USDC-enabled) and a test-USDC faucet ([`apps/server`](apps/server)), so the app can be tried without installing a wallet
 - [x] Passkey wallets with sponsored fees for merchants, customers and lenders. The relayer is tested on testnet (a sponsored payment [went through](https://stellar.expert/explorer/testnet/tx/94ebc7b42b41bf83148c3b7b24ea2e873215f9f4ce14b56f72779fa2783b43bb); calls outside the allow-list are refused). **Not yet done by a person:** creating a passkey and paying with it, which needs a real biometric prompt.
