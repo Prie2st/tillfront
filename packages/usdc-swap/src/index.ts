@@ -60,6 +60,12 @@ export interface Client {
   deposit: ({lp, capital, amount}: {lp: string, capital: string, amount: i128}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
 
   /**
+   * Construct and simulate a pay_tip transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Swaps `amount + tip`, then pays order `order_id` with a tip (tills v2+).
+   */
+  pay_tip: ({payer, till, order_id, amount, tip}: {payer: string, till: string, order_id: u64, amount: i128, tip: i128}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
    * Construct and simulate a reserve transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * Till tokens available to swap out.
    */
@@ -106,6 +112,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAHNTd2FwcyBgYW1vdW50YCwgdGhlbiBwYXlzIG9yZGVyIGBvcmRlcl9pZGAgYXQgYHRpbGxgLiBSZXR1cm5zIHdoYXQgdGhlCnRpbGwgc2VudCB0byB0aGUgdmF1bHQgYXMgYWR2YW5jZSByZXBheW1lbnQuAAAAAANwYXkAAAAABAAAAAAAAAAFcGF5ZXIAAAAAAAATAAAAAAAAAAR0aWxsAAAAEwAAAAAAAAAIb3JkZXJfaWQAAAAGAAAAAAAAAAZhbW91bnQAAAAAAAsAAAABAAAACw==",
         "AAAAAAAAABNTd2FwcyBgYW1vdW50YCAxOjEuAAAAAARzd2FwAAAAAgAAAAAAAAAEdXNlcgAAABMAAAAAAAAABmFtb3VudAAAAAAACwAAAAA=",
         "AAAAAAAAAEZTd2FwcyBgYW1vdW50YCwgdGhlbiBkZXBvc2l0cyBpdCBpbiB0aGUgQ2FwaXRhbCB2YXVsdC4gUmV0dXJucyBzaGFyZXMuAAAAAAAHZGVwb3NpdAAAAAADAAAAAAAAAAJscAAAAAAAEwAAAAAAAAAHY2FwaXRhbAAAAAATAAAAAAAAAAZhbW91bnQAAAAAAAsAAAABAAAACw==",
+        "AAAAAAAAAEhTd2FwcyBgYW1vdW50ICsgdGlwYCwgdGhlbiBwYXlzIG9yZGVyIGBvcmRlcl9pZGAgd2l0aCBhIHRpcCAodGlsbHMgdjIrKS4AAAAHcGF5X3RpcAAAAAAFAAAAAAAAAAVwYXllcgAAAAAAABMAAAAAAAAABHRpbGwAAAATAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAADdGlwAAAAAAsAAAABAAAACw==",
         "AAAAAAAAACJUaWxsIHRva2VucyBhdmFpbGFibGUgdG8gc3dhcCBvdXQuAAAAAAAHcmVzZXJ2ZQAAAAAAAAAAAQAAAAs=",
         "AAAAAAAAAAAAAAAIdG9fdG9rZW4AAAAAAAAAAQAAABM=",
         "AAAAAAAAADdBZG1pbjogdGFrZXMgdG9rZW5zIG91dCBvZiB0aGUgY29udHJhY3QgKGVpdGhlciB0b2tlbikuAAAAAAh3aXRoZHJhdwAAAAMAAAAAAAAABXRva2VuAAAAAAAAEwAAAAAAAAACdG8AAAAAABMAAAAAAAAABmFtb3VudAAAAAAACwAAAAA=",
@@ -118,6 +125,7 @@ export class Client extends ContractClient {
     pay: this.txFromJSON<i128>,
         swap: this.txFromJSON<null>,
         deposit: this.txFromJSON<i128>,
+        pay_tip: this.txFromJSON<i128>,
         reserve: this.txFromJSON<i128>,
         to_token: this.txFromJSON<string>,
         withdraw: this.txFromJSON<null>,

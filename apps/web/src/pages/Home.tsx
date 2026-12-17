@@ -1,10 +1,18 @@
 import { Link } from "react-router-dom";
 import { DEPLOYMENT } from "../lib/config";
+import { pairedTill } from "./Terminal";
 
 export function Home() {
   const c = DEPLOYMENT.capitalConfig;
+  const paired = pairedTill();
   return (
     <>
+      {paired && (
+        <div className="walletbar">
+          <span>This phone is a staff terminal.</span>
+          <Link to={`/terminal/${paired}`}>Open the register</Link>
+        </div>
+      )}
       <section className="hero">
         <h1>Get paid. Earn on it. Get funded by your own sales.</h1>
         <p className="lead">
@@ -40,7 +48,9 @@ export function Home() {
           <li>{c.repay_bps / 100}% of each sale goes to repayment automatically until it's done.</li>
         </ol>
         <p className="muted small">
-          Testnet demo: a "period" is {DEPLOYMENT.periodSecs / 60} minutes here so the whole flow fits in a demo; a real
+          Testnet demo: a "period" is{" "}
+          {DEPLOYMENT.periodSecs >= 3600 ? `${DEPLOYMENT.periodSecs / 3600} hour(s)` : DEPLOYMENT.periodSecs >= 120 ? `${DEPLOYMENT.periodSecs / 60} minutes` : `${DEPLOYMENT.periodSecs} seconds`}{" "}
+          here so the whole flow fits in a demo; a real
           deployment would use weeks.
         </p>
       </div>

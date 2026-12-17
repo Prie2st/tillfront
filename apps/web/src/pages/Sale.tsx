@@ -3,7 +3,10 @@ import { Link } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { WalletGate } from "../components/WalletGate";
 import { usePoll } from "../components/ui";
-import { factory, till } from "../lib/contracts";
+import { factory } from "../lib/contracts";
+import { Local } from "../components/Local";
+import { savedCurrency, type Currency } from "../lib/fx";
+import { readOrder } from "../lib/tillinfo";
 import { toUnits, usd } from "../lib/money";
 import type { Wallet } from "../lib/wallet";
 
@@ -29,12 +32,14 @@ function SaleFlow({ wallet }: { wallet: Wallet }) {
       </p>
     );
   if (!tillId) return <p className="muted">Loading…</p>;
-  return <Till tillId={tillId} />;
+  return <Register tillId={tillId} />;
 }
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
 
-function Till({ tillId }: { tillId: string }) {
+/** Keypad + payment QR. Needs no wallet: used by the merchant and by paired staff phones. */
+export function Register({ tillId }: { tillId: string }) {
+  const cur = savedCurrency(tillId);
   const [text, setText] = useState("");
   const [charge, setCharge] = useState<{ order: bigint; amount: string } | null>(null);
 
@@ -53,12 +58,26 @@ function Till({ tillId }: { tillId: string }) {
   }
 
   if (charge) {
-    return <Charge tillId={tillId} order={charge.order} amount={charge.amount} onDone={() => { setCharge(null); setText(""); }} />;
+    return (
+      <Charge
+        tillId={tillId}
+        order={charge.order}
+        amount={charge.amount}
+        cur={cur}
+        onDone={() => {
+          setCharge(null);
+          setText("");
+        }}
+      />
+    );
   }
 
   return (
     <div className="card till">
       <div className="display">${text || "0"}</div>
+      <p className="muted small" style={{ textAlign: "center", minHeight: "1.2em" }}>
+        {valid && <Local units={toUnits(text)} cur={cur} />}
+      </p>
       <div className="keypad">
         {KEYS.map((k) => (
           <button key={k} onClick={() => press(k)}>
@@ -78,15 +97,25 @@ function Till({ tillId }: { tillId: string }) {
   );
 }
 
-function Charge({ tillId, order, amount, onDone }: { tillId: string; order: bigint; amount: string; onDone: () => void }) {
+function Charge({
+  tillId,
+  order,
+  amount,
+  cur,
+  onDone,
+}: {
+  tillId: string;
+  order: bigint;
+  amount: string;
+  cur: Currency | null;
+  onDone: () => void;
+}) {
   const url = useMemo(
-    () => `${window.location.origin}/pay/${tillId}/${order}?amount=${encodeURIComponent(amount)}`,
-    [tillId, order, amount],
+    () =>
+      `${window.location.origin}/pay/${tillId}/${order}?amount=${encodeURIComponent(amount)}${cur ? `&cur=${cur}` : ""}`,
+    [tillId, order, amount, cur],
   );
-  const { data: paid } = usePoll(async () => (await till(tillId).order({ order_id: order })).result ?? null, 3000, [
-    tillId,
-    order,
-  ]);
+  const { data: paid } = usePoll(async () => readOrder(tillId, order), 3000, [tillId, order]);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (copied) {
@@ -101,15 +130,25 @@ function Charge({ tillId, order, amount, onDone }: { tillId: string; order: bigi
     return (
       <div className="card till">
         <p className="paid">Paid ✓ {usd(amt)}</p>
+        {paid.tip > 0n && (
+          <p style={{ textAlign: "center" }}>
+            + <b>{usd(paid.tip)}</b> tip 🎉
+          </p>
+        )}
         {amt !== expected && <p className="error">Paid amount differs from the {usd(expected)} charged.</p>}
         {BigInt(paid.repaid) > 0n && (
           <p className="muted" style={{ textAlign: "center" }}>
             {usd(paid.repaid)} of this sale went to repaying your advance.
           </p>
         )}
-        <button className="primary big" onClick={onDone}>
-          Next sale
-        </button>
+        <div className="row" style={{ justifyContent: "center" }}>
+          <a href={`/receipt/${tillId}/${order}${cur ? `?cur=${cur}` : ""}`} target="_blank" rel="noreferrer">
+            <button>Receipt</button>
+          </a>
+          <button className="primary big" onClick={onDone}>
+            Next sale
+          </button>
+        </div>
       </div>
     );
   }
@@ -117,6 +156,9 @@ function Charge({ tillId, order, amount, onDone }: { tillId: string; order: bigi
   return (
     <div className="card till">
       <div className="display">${amount}</div>
+      <p className="muted small" style={{ textAlign: "center" }}>
+        <Local units={toUnits(amount)} cur={cur} />
+      </p>
       <div className="qr">
         <QRCodeSVG value={url} size={240} marginSize={2} />
       </div>

@@ -51,7 +51,7 @@ All contracts are Rust / Soroban SDK 30, in [`contracts/`](contracts).
 
 | Contract | Role |
 |---|---|
-| [`till`](contracts/till/src/lib.rs) | One per merchant. `pay`, `sync`, repayment split, sales history per period, `withdraw`, yield via Blend (`rebalance`, `set_keep_idle`). |
+| [`till`](contracts/till/src/lib.rs) | One per merchant. `pay` / `pay_tip`, `refund`, `sync`, repayment split, sales history per period, `withdraw`, yield via Blend (`rebalance`, `set_keep_idle`), shop name (`set_name`), `version`. |
 | [`capital`](contracts/capital/src/lib.rs) | LP vault (`deposit`/`withdraw`, shares), underwriting (`limit`), `request_advance`, automatic and manual repayment, `write_off`. |
 | [`factory`](contracts/factory/src/lib.rs) | Deploys one till per merchant and registers it with the vault, so the vault only lends to tills running this code. |
 | [`mock_blend`](contracts/mock_blend/src/lib.rs) | Minimal stand-in for a Blend v2 pool (supply/withdraw), with the exact types of the live pool. Used in tests, and as a labelled fallback on testnet. |
@@ -77,10 +77,21 @@ A customer (or lender) with USDC on **Base, Ethereum or Arbitrum** (Sepolia test
 
 If the page is closed mid-transfer, it picks the transfer up again on the next visit.
 
+## For the shop counter
+
+- **Staff phones.** The merchant shows a pairing QR on the dashboard; a staff member scans it and their phone becomes a register for the shop (`/terminal/<till>`). It rings up sales and shows the payment QR, but it holds no keys, so it can't withdraw, refund or borrow. Payments always land in the merchant's till.
+- **Tips.** Customers add 10/15/20% or a custom tip on the payment page. The tip is recorded on-chain separately from the price (`pay_tip`).
+- **Refunds.** Full or partial, from the activity list. The money goes back to the wallet that paid, comes out of the merchant's balance (pulled from Blend if needed), and is taken off that period's sales, so refunded sales don't count towards an advance.
+- **Receipts.** `/receipt/<till>/<order>`: shop name, amount, tip, refunds, time and the payment transaction, all read from the chain. Printable.
+- **Local currency.** The merchant picks EUR, GBP, CHF, CAD, MXN, ARS, BRL or THB; prices, the keypad and receipts show the local amount next to USD, using the [Reflector](https://reflector.network) fiat oracle on Stellar (`CCSSOH…NV4W` on testnet). Payments still settle in USDC.
+- **Books.** One click downloads a CSV of sales, tips, refunds, transfers and withdrawals with transaction hashes.
+
+Older tills keep the code they were opened with; the app checks `version()` and only offers tips, refunds and the shop name on tills that have them ([`scripts/upgrade-till.sh`](scripts/upgrade-till.sh) ships new till code to the Factory).
+
 ## What works today
 
 - [x] Till, Capital vault, Factory and mock pool contracts
-- [x] 31 integration tests, run against the compiled wasm: payments and duplicate orders, direct-transfer accounting, period bucketing, underwriting limits, full advance lifecycle with automatic repayment, repayment can't be bypassed, LP share price and liquidity limits, write-offs, yield accrual and auto-divest on withdraw, factory deployment, the testnet USDC swap (1:1, pay-through with repayment split, vault deposit, reserve limit)
+- [x] 43 integration tests, run against the compiled wasm: payments and duplicate orders, direct-transfer accounting, period bucketing, underwriting limits, full advance lifecycle with automatic repayment, repayment can't be bypassed, LP share price and liquidity limits, write-offs, yield accrual and auto-divest on withdraw, factory deployment, the testnet USDC swap (1:1, pay-through with repayment split, vault deposit, reserve limit), tips (recorded, split for repayment), refunds (partial/full, over-refund and unknown orders rejected, merchant-only, pulled from Blend, removed from underwriting), shop name
 - [x] Typed TypeScript clients generated from the contracts ([`packages/`](packages))
 - [x] Testnet deploy script ([`scripts/deploy.sh`](scripts/deploy.sh)) and keeper bot ([`apps/keeper`](apps/keeper))
 - [x] Full end-to-end run on testnet against the **real Blend pool** (trial deployment on 2026-12-15: till creation, LP deposit, payments, advance, automatic repayment from a sale and from a plain transfer, yield deposit into Blend, withdrawal back out of Blend), plus the keeper discovering the till and syncing a direct transfer. Reproducible with [`scripts/smoke.sh`](scripts/smoke.sh).
@@ -89,7 +100,8 @@ If the page is closed mid-transfer, it picks the transfer up again on the next v
 - [x] Demo wallets (throwaway testnet keys, auto-funded and USDC-enabled) and a test-USDC faucet ([`apps/server`](apps/server)), so the app can be tried without installing a wallet
 - [x] Passkey wallets with sponsored fees for merchants, customers and lenders. The relayer is tested on testnet (a sponsored payment [went through](https://stellar.expert/explorer/testnet/tx/94ebc7b42b41bf83148c3b7b24ea2e873215f9f4ce14b56f72779fa2783b43bb); calls outside the allow-list are refused). **Not yet done by a person:** creating a passkey and paying with it, which needs a real biometric prompt.
 - [x] Circle CCTP deposits from Base / Ethereum / Arbitrum Sepolia into a Stellar wallet, then paying a till or funding the vault with them. Checked on testnet: the USDC swap pays a till with Circle's USDC in one transaction, with the automatic advance repayment ([tx](https://stellar.expert/explorer/testnet/tx/1f3b7ac51eeec65810ca27cbac55905f8bcc05d259aab577e132a30ac147cce8)); the relayer submits `mint_and_forward` to Circle's forwarder; Base Sepolia's TokenMessengerV2 accepts our burn call to Stellar (simulated). **Not yet run end to end** with a real burn from an EVM wallet.
-- [ ] Event indexer for history beyond the RPC's 7-day window
+- [x] Shop counter features, clicked through on testnet with a demo wallet: opened a v2 till, set the shop name, picked BRL, paired a staff terminal, rang up $4 there, paid it with a 10% tip ([tx](https://stellar.expert/explorer/testnet/tx/673dbfbf08a3dbffa2a446593d85d1425095e561371418270e95e7926b31ed14)), the terminal showed the payment and tip, receipt with BRL amount, $1 partial refund from the activity list ([tx](https://stellar.expert/explorer/testnet/tx/2462108f0a7434aa61473dc17d3f29bf25baeb7ab0b301f53fad2c7e28393b00)), CSV export.
+- [ ] Event indexer for history beyond the RPC's 7-day window (activity, receipts' transaction links and the CSV currently cover about 7 days)
 
 ## How to run
 
@@ -157,6 +169,9 @@ export CARGO_TARGET_DIR=C:/rust-target
 - **Testnet only.** Nothing here is audited. Do not use real funds.
 - **Testnet USDC.** With `YIELD=blend` the app uses Blend's own testnet USDC (required to earn Blend yield on testnet), not Circle's testnet USDC. With `YIELD=mock` it uses a test token we issue, and yield is simulated by the mock pool.
 - **Two testnet USDCs.** CCTP mints Circle's test USDC; our tills use Blend's. The [`usdc_swap`](contracts/usdc_swap/src/lib.rs) contract bridges them 1:1 from a reserve we fund. On mainnet it isn't needed.
+- **Refunds and advances.** The advance repayment already taken from a refunded sale stays with the vault; the merchant bears it.
+- **Staff pairing is a link.** Anyone with the pairing link can show payment QR codes for the shop. That can't take money from the merchant (payments only go into the till), but the link should be treated like a shop key card.
+- **Exchange rates are for display.** Reflector's testnet feed covers 8 currencies (no NGN or KES there yet).
 - **Period boundaries.** A till buckets sales by period. If a period ends between a transaction's simulation and its execution, the transaction fails once; the app re-simulates and retries.
 - **Bypass risk.** Repayment is enforced on all money that reaches the till. A merchant could still ask customers to pay a different address. Like card-processor merchant cash advances (Stripe Capital, Shopify Capital), the protection is economic: limits grow with history, and bypassing loses access to future credit. The admin can write off and block a till.
 - **Underwriting is deliberately simple** (a share of recent sales). It is a starting point, not a credit model.

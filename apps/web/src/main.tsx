@@ -10,6 +10,8 @@ import { Merchant } from "./pages/Merchant";
 import { Sale } from "./pages/Sale";
 import { Pay } from "./pages/Pay";
 import { Lend } from "./pages/Lend";
+import { Receipt } from "./pages/Receipt";
+import { Terminal } from "./pages/Terminal";
 import "./styles.css";
 
 function App() {
@@ -31,6 +33,8 @@ function App() {
           <Route path="/merchant" element={<Merchant />} />
           <Route path="/merchant/sale" element={<Sale />} />
           <Route path="/pay/:till/:order" element={<Pay />} />
+          <Route path="/receipt/:till/:order" element={<Receipt />} />
+          <Route path="/terminal/:till" element={<Terminal />} />
           <Route path="/lend" element={<Lend />} />
           <Route path="*" element={<Home />} />
         </Routes>

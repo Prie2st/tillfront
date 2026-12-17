@@ -7,6 +7,9 @@ import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
 import { fromUnits, toUnits, usd } from "../lib/money";
 import type { Wallet } from "../lib/wallet";
+import { ActivityCard, ShopCard } from "../components/MerchantExtras";
+import { Local } from "../components/Local";
+import { savedCurrency } from "../lib/fx";
 
 export function Merchant() {
   return (
@@ -111,7 +114,11 @@ function Dashboard({ wallet, tillId }: { wallet: Wallet; tillId: string }) {
         </div>
         {s ? (
           <div className="grid">
-            <Stat label="In your till" value={usd(s.balance)} hint={`${usd(s.idle)} ready · ${usd(s.invested)} earning`} />
+            <Stat
+              label="In your till"
+              value={usd(s.balance)}
+              hint={`${usd(s.idle)} ready · ${usd(s.invested)} earning`}
+            />
             <Stat
               label={`Sales, last ${cfg.window_periods} periods`}
               value={usd(s.sales)}
@@ -130,8 +137,15 @@ function Dashboard({ wallet, tillId }: { wallet: Wallet; tillId: string }) {
         </p>
       </div>
 
+      {s && savedCurrency(tillId) && (
+        <p className="muted small" style={{ marginTop: -6 }}>
+          Till balance <Local units={s.balance} cur={savedCurrency(tillId)} prefix="≈ " />
+        </p>
+      )}
+      <ActivityCard wallet={wallet} tillId={tillId} onChange={refresh} />
       {s && <AdvanceCard wallet={wallet} tillId={tillId} s={s} onChange={refresh} />}
       {s && <MoneyCard wallet={wallet} tillId={tillId} s={s} onChange={refresh} />}
+      <ShopCard wallet={wallet} tillId={tillId} />
     </>
   );
 }

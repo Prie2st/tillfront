@@ -35,6 +35,7 @@ const deployment = JSON.parse(
   capital: string;
   factory: string;
   tillWasmHash: string;
+  previousTillWasmHashes?: string[];
   cctp?: { forwarder: string; swap: string | null };
 };
 if (deployment.network !== "testnet") throw new Error("The faucet only runs on testnet.");
@@ -64,7 +65,7 @@ const relayConfig: RelayConfig | null = sponsor
         deployment.factory,
         ...(deployment.cctp ? [deployment.cctp.forwarder, deployment.cctp.swap ?? ""] : []),
       ].filter(Boolean),
-      tillWasmHash: deployment.tillWasmHash,
+      tillWasmHashes: [deployment.tillWasmHash, ...(deployment.previousTillWasmHashes ?? [])],
       accountWasmHashes: ACCOUNT_WASM_HASHES,
     }
   : null;

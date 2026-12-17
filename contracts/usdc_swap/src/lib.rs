@@ -35,6 +35,7 @@ enum Key {
 #[contractclient(name = "TillClient")]
 trait TillPay {
     fn pay(env: Env, payer: Address, order_id: u64, amount: i128) -> i128;
+    fn pay_tip(env: Env, payer: Address, order_id: u64, amount: i128, tip: i128) -> i128;
 }
 
 /// The Capital vault's deposit entry point.
@@ -97,6 +98,13 @@ impl UsdcSwap {
         payer.require_auth();
         do_swap(&env, &payer, amount);
         TillClient::new(&env, &till).pay(&payer, &order_id, &amount)
+    }
+
+    /// Swaps `amount + tip`, then pays order `order_id` with a tip (tills v2+).
+    pub fn pay_tip(env: Env, payer: Address, till: Address, order_id: u64, amount: i128, tip: i128) -> i128 {
+        payer.require_auth();
+        do_swap(&env, &payer, amount + tip);
+        TillClient::new(&env, &till).pay_tip(&payer, &order_id, &amount, &tip)
     }
 
     /// Swaps `amount`, then deposits it in the Capital vault. Returns shares.

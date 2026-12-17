@@ -17,6 +17,9 @@ export const DEPLOYMENT = deployment as {
   periodSecs: number;
   tokenKind: string;
   /** Cross-chain deposits through Circle CCTP (see scripts/deploy-cctp.sh). */
+  /** Reflector fiat exchange-rate oracle (SEP-40, USD base). */
+  fxOracle?: string;
+  startLedger: number;
   cctp?: {
     domain: number;
     forwarder: string;

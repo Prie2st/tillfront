@@ -39,14 +39,23 @@ if (typeof window !== "undefined") {
  * A paid order, recorded by [`Till::pay`].
  */
 export interface Order {
-  amount: i128;
+  /**
+ * Price of the order, excluding the tip.
+ */
+amount: i128;
   payer: string;
   /**
- * Part of `amount` that went to repaying the merchant's advance.
+ * Total refunded so far (at most `amount + tip`).
+ */
+refunded: i128;
+  /**
+ * Part of `amount + tip` that went to repaying the merchant's advance.
  */
 repaid: i128;
   timestamp: u64;
+  tip: i128;
 }
+
 
 
 
@@ -57,7 +66,9 @@ export const TillError = {
   3: {message:"InsufficientFunds"},
   4: {message:"NoYieldPool"},
   5: {message:"InvalidWindow"},
-  6: {message:"InvalidConfig"}
+  6: {message:"InvalidConfig"},
+  7: {message:"OrderNotFound"},
+  8: {message:"OverRefund"}
 }
 
 
@@ -95,6 +106,11 @@ export interface Client {
   idle: (options?: MethodOptions) => Promise<AssembledTransaction<i128>>
 
   /**
+   * Construct and simulate a name transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   */
+  name: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>
+
+  /**
    * Construct and simulate a pool transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   pool: (options?: MethodOptions) => Promise<AssembledTransaction<Option<string>>>
@@ -118,6 +134,16 @@ export interface Client {
   token: (options?: MethodOptions) => Promise<AssembledTransaction<string>>
 
   /**
+   * Construct and simulate a refund transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Merchant refunds `amount` of order `order_id` to the customer who paid
+   * it (partial refunds allowed, up to what was paid). The refund comes out
+   * of the merchant's balance (pulled from the yield pool if needed) and is
+   * taken off that period's sales, so refunded sales don't count towards an
+   * advance. Advance repayment already made from the order stays repaid.
+   */
+  refund: ({order_id, amount}: {order_id: u64, amount: i128}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
+
+  /**
    * Construct and simulate a balance transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * Total merchant balance: idle + invested. (New money not yet synced is
    * excluded until `sync` splits it.)
@@ -128,6 +154,20 @@ export interface Client {
    * Construct and simulate a capital transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    */
   capital: (options?: MethodOptions) => Promise<AssembledTransaction<string>>
+
+  /**
+   * Construct and simulate a pay_tip transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Checkout with a tip: `payer` pays `amount + tip` for `order_id`. The
+   * tip is recorded separately but is income like the rest, so the advance
+   * repayment share applies to the whole payment.
+   */
+  pay_tip: ({payer, order_id, amount, tip}: {payer: string, order_id: u64, amount: i128, tip: i128}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
+   * Construct and simulate a version transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Interface version (2: tips, refunds, shop name).
+   */
+  version: (options?: MethodOptions) => Promise<AssembledTransaction<u32>>
 
   /**
    * Construct and simulate a invested transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -145,6 +185,12 @@ export interface Client {
    * Sales in a given period.
    */
   sales_in: ({period}: {period: u64}, options?: MethodOptions) => Promise<AssembledTransaction<i128>>
+
+  /**
+   * Construct and simulate a set_name transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Merchant sets the shop name shown on payment pages and receipts.
+   */
+  set_name: ({name}: {name: string}, options?: MethodOptions) => Promise<AssembledTransaction<null>>
 
   /**
    * Construct and simulate a withdraw transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
@@ -202,24 +248,30 @@ export class Client extends ContractClient {
   }
   constructor(public readonly options: ContractClientOptions) {
     super(
-      new ContractSpec([ "AAAABQAAAAAAAAAAAAAABFBhaWQAAAABAAAABHBhaWQAAAAEAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAABAAAAAAAAAAVwYXllcgAAAAAAABMAAAAAAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAAAAAAAAZyZXBhaWQAAAAAAAsAAAAAAAAAAg==",
-        "AAAAAQAAAChBIHBhaWQgb3JkZXIsIHJlY29yZGVkIGJ5IFtgVGlsbDo6cGF5YF0uAAAAAAAAAAVPcmRlcgAAAAAAAAQAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAAFcGF5ZXIAAAAAAAATAAAAPlBhcnQgb2YgYGFtb3VudGAgdGhhdCB3ZW50IHRvIHJlcGF5aW5nIHRoZSBtZXJjaGFudCdzIGFkdmFuY2UuAAAAAAAGcmVwYWlkAAAAAAALAAAAAAAAAAl0aW1lc3RhbXAAAAAAAAAG",
+      new ContractSpec([ "AAAABQAAAAAAAAAAAAAABFBhaWQAAAABAAAABHBhaWQAAAAFAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAABAAAAAAAAAAVwYXllcgAAAAAAABMAAAAAAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAAAAAAAAN0aXAAAAAACwAAAAAAAAAAAAAABnJlcGFpZAAAAAAACwAAAAAAAAAC",
+        "AAAAAQAAAChBIHBhaWQgb3JkZXIsIHJlY29yZGVkIGJ5IFtgVGlsbDo6cGF5YF0uAAAAAAAAAAVPcmRlcgAAAAAAAAYAAAAmUHJpY2Ugb2YgdGhlIG9yZGVyLCBleGNsdWRpbmcgdGhlIHRpcC4AAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAABXBheWVyAAAAAAAAEwAAAC9Ub3RhbCByZWZ1bmRlZCBzbyBmYXIgKGF0IG1vc3QgYGFtb3VudCArIHRpcGApLgAAAAAIcmVmdW5kZWQAAAALAAAARFBhcnQgb2YgYGFtb3VudCArIHRpcGAgdGhhdCB3ZW50IHRvIHJlcGF5aW5nIHRoZSBtZXJjaGFudCdzIGFkdmFuY2UuAAAABnJlcGFpZAAAAAAACwAAAAAAAAAJdGltZXN0YW1wAAAAAAAABgAAAAAAAAADdGlwAAAAAAs=",
         "AAAABQAAAAAAAAAAAAAACERpdmVzdGVkAAAAAQAAAAhkaXZlc3RlZAAAAAEAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAAC",
         "AAAABQAAAAAAAAAAAAAACEludmVzdGVkAAAAAQAAAAhpbnZlc3RlZAAAAAEAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAAC",
         "AAAABQAAAAAAAAAAAAAACFJlY2VpdmVkAAAAAQAAAAhyZWNlaXZlZAAAAAIAAAAAAAAABmFtb3VudAAAAAAACwAAAAAAAAAAAAAABnJlcGFpZAAAAAAACwAAAAAAAAAC",
-        "AAAABAAAAAAAAAAAAAAACVRpbGxFcnJvcgAAAAAAAAYAAAAAAAAADUludmFsaWRBbW91bnQAAAAAAAABAAAAAAAAABBPcmRlckFscmVhZHlQYWlkAAAAAgAAAAAAAAARSW5zdWZmaWNpZW50RnVuZHMAAAAAAAADAAAAAAAAAAtOb1lpZWxkUG9vbAAAAAAEAAAAAAAAAA1JbnZhbGlkV2luZG93AAAAAAAABQAAAAAAAAANSW52YWxpZENvbmZpZwAAAAAAAAY=",
+        "AAAABQAAAAAAAAAAAAAACFJlZnVuZGVkAAAAAQAAAAhyZWZ1bmRlZAAAAAMAAAAAAAAACG9yZGVyX2lkAAAABgAAAAEAAAAAAAAAAnRvAAAAAAATAAAAAAAAAAAAAAAGYW1vdW50AAAAAAALAAAAAAAAAAI=",
+        "AAAABAAAAAAAAAAAAAAACVRpbGxFcnJvcgAAAAAAAAgAAAAAAAAADUludmFsaWRBbW91bnQAAAAAAAABAAAAAAAAABBPcmRlckFscmVhZHlQYWlkAAAAAgAAAAAAAAARSW5zdWZmaWNpZW50RnVuZHMAAAAAAAADAAAAAAAAAAtOb1lpZWxkUG9vbAAAAAAEAAAAAAAAAA1JbnZhbGlkV2luZG93AAAAAAAABQAAAAAAAAANSW52YWxpZENvbmZpZwAAAAAAAAYAAAAAAAAADU9yZGVyTm90Rm91bmQAAAAAAAAHAAAAAAAAAApPdmVyUmVmdW5kAAAAAAAI",
         "AAAABQAAAAAAAAAAAAAACVdpdGhkcmF3bgAAAAAAAAEAAAAJd2l0aGRyYXduAAAAAAAAAgAAAAAAAAACdG8AAAAAABMAAAABAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAAAg==",
         "AAAAAAAAAH1DaGVja291dDogYHBheWVyYCBwYXlzIGBhbW91bnRgIGZvciBgb3JkZXJfaWRgLiBSZXR1cm5zIHRoZSBwYXJ0IG9mIHRoZQpwYXltZW50IHRoYXQgd2VudCB0byByZXBheWluZyB0aGUgbWVyY2hhbnQncyBhZHZhbmNlLgAAAAAAAANwYXkAAAAAAwAAAAAAAAAFcGF5ZXIAAAAAAAATAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAAAAAAABmFtb3VudAAAAAAACwAAAAEAAAAL",
         "AAAAAAAAAB9BY2NvdW50ZWQsIHVuLWludmVzdGVkIGJhbGFuY2UuAAAAAARpZGxlAAAAAAAAAAEAAAAL",
+        "AAAAAAAAAAAAAAAEbmFtZQAAAAAAAAABAAAD6AAAABA=",
         "AAAAAAAAAAAAAAAEcG9vbAAAAAAAAAABAAAD6AAAABM=",
         "AAAAAAAAAKFBY2NvdW50cyBmb3IgdG9rZW5zIHNlbnQgc3RyYWlnaHQgdG8gdGhlIHRpbGwgKHdhbGxldCB0cmFuc2ZlcnMsCnRyYW5zZmVycyB0byBwZXItb3JkZXIgbXV4ZWQgYWRkcmVzc2VzKS4gQW55b25lIG1heSBjYWxsIGl0LiBSZXR1cm5zCnRoZSBuZXdseSBhY2NvdW50ZWQgYW1vdW50LgAAAAAAAARzeW5jAAAAAAAAAAEAAAAL",
         "AAAAAAAAAAAAAAAFb3JkZXIAAAAAAAABAAAAAAAAAAhvcmRlcl9pZAAAAAYAAAABAAAD6AAAB9AAAAAFT3JkZXIAAAA=",
         "AAAAAAAAAAAAAAAFdG9rZW4AAAAAAAAAAAAAAQAAABM=",
+        "AAAAAAAAAWNNZXJjaGFudCByZWZ1bmRzIGBhbW91bnRgIG9mIG9yZGVyIGBvcmRlcl9pZGAgdG8gdGhlIGN1c3RvbWVyIHdobyBwYWlkCml0IChwYXJ0aWFsIHJlZnVuZHMgYWxsb3dlZCwgdXAgdG8gd2hhdCB3YXMgcGFpZCkuIFRoZSByZWZ1bmQgY29tZXMgb3V0Cm9mIHRoZSBtZXJjaGFudCdzIGJhbGFuY2UgKHB1bGxlZCBmcm9tIHRoZSB5aWVsZCBwb29sIGlmIG5lZWRlZCkgYW5kIGlzCnRha2VuIG9mZiB0aGF0IHBlcmlvZCdzIHNhbGVzLCBzbyByZWZ1bmRlZCBzYWxlcyBkb24ndCBjb3VudCB0b3dhcmRzIGFuCmFkdmFuY2UuIEFkdmFuY2UgcmVwYXltZW50IGFscmVhZHkgbWFkZSBmcm9tIHRoZSBvcmRlciBzdGF5cyByZXBhaWQuAAAAAAZyZWZ1bmQAAAAAAAIAAAAAAAAACG9yZGVyX2lkAAAABgAAAAAAAAAGYW1vdW50AAAAAAALAAAAAA==",
         "AAAAAAAAAGdUb3RhbCBtZXJjaGFudCBiYWxhbmNlOiBpZGxlICsgaW52ZXN0ZWQuIChOZXcgbW9uZXkgbm90IHlldCBzeW5jZWQgaXMKZXhjbHVkZWQgdW50aWwgYHN5bmNgIHNwbGl0cyBpdC4pAAAAAAdiYWxhbmNlAAAAAAAAAAABAAAACw==",
         "AAAAAAAAAAAAAAAHY2FwaXRhbAAAAAAAAAAAAQAAABM=",
+        "AAAAAAAAALlDaGVja291dCB3aXRoIGEgdGlwOiBgcGF5ZXJgIHBheXMgYGFtb3VudCArIHRpcGAgZm9yIGBvcmRlcl9pZGAuIFRoZQp0aXAgaXMgcmVjb3JkZWQgc2VwYXJhdGVseSBidXQgaXMgaW5jb21lIGxpa2UgdGhlIHJlc3QsIHNvIHRoZSBhZHZhbmNlCnJlcGF5bWVudCBzaGFyZSBhcHBsaWVzIHRvIHRoZSB3aG9sZSBwYXltZW50LgAAAAAAAAdwYXlfdGlwAAAAAAQAAAAAAAAABXBheWVyAAAAAAAAEwAAAAAAAAAIb3JkZXJfaWQAAAAGAAAAAAAAAAZhbW91bnQAAAAAAAsAAAAAAAAAA3RpcAAAAAALAAAAAQAAAAs=",
+        "AAAAAAAAADBJbnRlcmZhY2UgdmVyc2lvbiAoMjogdGlwcywgcmVmdW5kcywgc2hvcCBuYW1lKS4AAAAHdmVyc2lvbgAAAAAAAAAAAQAAAAQ=",
         "AAAAAAAAADdDdXJyZW50IHZhbHVlIG9mIHRoZSB0aWxsJ3MgcG9zaXRpb24gaW4gdGhlIHlpZWxkIHBvb2wuAAAAAAhpbnZlc3RlZAAAAAAAAAABAAAACw==",
         "AAAAAAAAAAAAAAAIbWVyY2hhbnQAAAAAAAAAAQAAABM=",
         "AAAAAAAAABhTYWxlcyBpbiBhIGdpdmVuIHBlcmlvZC4AAAAIc2FsZXNfaW4AAAABAAAAAAAAAAZwZXJpb2QAAAAAAAYAAAABAAAACw==",
+        "AAAAAAAAAEBNZXJjaGFudCBzZXRzIHRoZSBzaG9wIG5hbWUgc2hvd24gb24gcGF5bWVudCBwYWdlcyBhbmQgcmVjZWlwdHMuAAAACHNldF9uYW1lAAAAAQAAAAAAAAAEbmFtZQAAABAAAAAA",
         "AAAAAAAAAEtNZXJjaGFudCB3aXRoZHJhd3MgYGFtb3VudGAgdG8gYHRvYCwgcHVsbGluZyBmcm9tIHRoZSB5aWVsZCBwb29sIGlmIG5lZWRlZC4AAAAACHdpdGhkcmF3AAAAAgAAAAAAAAACdG8AAAAAABMAAAAAAAAABmFtb3VudAAAAAAACwAAAAA=",
         "AAAAAAAAAAAAAAAJa2VlcF9pZGxlAAAAAAAAAAAAAAEAAAAL",
         "AAAAAAAAAJNNb3ZlcyBpZGxlIGJhbGFuY2UgYWJvdmUgdGhlIG1lcmNoYW50J3MgYGtlZXBfaWRsZWAgaW50byB0aGUgeWllbGQgcG9vbCwKb3IgcHVsbHMgZnJvbSB0aGUgcG9vbCB0byByZWZpbGwgaXQuIEFueW9uZSBtYXkgY2FsbCBpdCAodGhlIGtlZXBlciBkb2VzKS4AAAAACXJlYmFsYW5jZQAAAAAAAAAAAAAA",
@@ -234,15 +286,20 @@ export class Client extends ContractClient {
   public readonly fromJSON = {
     pay: this.txFromJSON<i128>,
         idle: this.txFromJSON<i128>,
+        name: this.txFromJSON<Option<string>>,
         pool: this.txFromJSON<Option<string>>,
         sync: this.txFromJSON<i128>,
         order: this.txFromJSON<Option<Order>>,
         token: this.txFromJSON<string>,
+        refund: this.txFromJSON<null>,
         balance: this.txFromJSON<i128>,
         capital: this.txFromJSON<string>,
+        pay_tip: this.txFromJSON<i128>,
+        version: this.txFromJSON<u32>,
         invested: this.txFromJSON<i128>,
         merchant: this.txFromJSON<string>,
         sales_in: this.txFromJSON<i128>,
+        set_name: this.txFromJSON<null>,
         withdraw: this.txFromJSON<null>,
         keep_idle: this.txFromJSON<i128>,
         rebalance: this.txFromJSON<null>,

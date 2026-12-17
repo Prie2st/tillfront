@@ -97,3 +97,21 @@ label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 
 .options { display: grid; gap: 12px; margin: 8px 0; }
 .xchain { border: 1px dashed var(--line, #d0d5dd); border-radius: 10px; padding: 12px; margin-top: 10px; }
 .xchain select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #d0d5dd); background: inherit; color: inherit; }
+.tips { margin-bottom: 10px; }
+.chip { border-radius: 999px; padding: 6px 14px; }
+.chip.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.chip-input { width: 90px; border-radius: 999px; padding: 6px 12px; border: 1px solid var(--line); font: inherit; }
+.receipt table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+.receipt td { padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.receipt td:last-child { text-align: right; }
+.receipt tr.total td { font-weight: 700; font-size: 1.1em; }
+.activity { list-style: none; padding: 0; margin: 8px 0; }
+.activity li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pair { display: flex; gap: 16px; align-items: flex-start; margin-top: 12px; flex-wrap: wrap; }
+.pair p { margin-top: 0; max-width: 380px; }
+select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; }
+@media print {
+  header.top, .noprint, .walletbar { display: none !important; }
+  body { background: #fff; }
+  .card { box-shadow: none; border: none; }
+}

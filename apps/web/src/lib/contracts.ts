@@ -54,6 +54,8 @@ const TILL_ERRORS: Record<number, string> = {
   1: "Enter an amount above zero.",
   2: "This order was already paid.",
   3: "Not enough funds in the till.",
+  7: "There's no payment with that order number.",
+  8: "That's more than what's left to refund on this order.",
 };
 const CAPITAL_ERRORS: Record<number, string> = {
   1: "Enter an amount above zero.",

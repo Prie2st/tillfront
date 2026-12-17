@@ -19,7 +19,8 @@ export interface RelayConfig {
   passphrase: string;
   sponsor: Keypair;
   allowedContracts: string[];
-  tillWasmHash: string;
+  /** Code hashes of our Till contract (current and older versions). */
+  tillWasmHashes: string[];
   accountWasmHashes: string[];
 }
 
@@ -44,7 +45,7 @@ async function check(cfg: RelayConfig, func: xdr.HostFunction): Promise<string |
     if (!StrKey.isValidContract(target)) return "Only contract calls are sponsored";
     if (cfg.allowedContracts.includes(target)) return null;
     const h = await wasmHashOf(cfg.server, target);
-    if (h === cfg.tillWasmHash) return null;
+    if (h && cfg.tillWasmHashes.includes(h)) return null;
     return `Calls to ${target} are not sponsored`;
   }
   if (func.type === "hostFunctionTypeCreateContractV2") {

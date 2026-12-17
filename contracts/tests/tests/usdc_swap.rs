@@ -109,3 +109,15 @@ fn admin_can_take_tokens_out() {
     assert_eq!(s.w.token.balance(&to), 2 * USDC);
     assert_eq!(s.swap.reserve(), 3 * USDC);
 }
+
+#[test]
+fn pay_tip_swaps_amount_plus_tip() {
+    let s = setup_swap(100 * USDC);
+    let payer = Address::generate(&s.w.env);
+    s.cctp_admin.mint(&payer, &(10 * USDC));
+    s.swap.pay_tip(&payer, &s.w.till.address, &3, &(4 * USDC), &USDC);
+    let o = s.w.till.order(&3).unwrap();
+    assert_eq!((o.amount, o.tip), (4 * USDC, USDC));
+    assert_eq!(s.cctp.balance(&payer), 5 * USDC);
+    assert_eq!(s.w.token.balance(&s.w.till.address), 5 * USDC);
+}
