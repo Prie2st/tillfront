@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { QRCodeSVG } from "qrcode.react";
+import { Demo, TillTour } from "./TillTour";
+import "./landing.css";
 import { usePoll } from "../components/ui";
 import { capital } from "../lib/contracts";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
@@ -8,95 +9,141 @@ import { usd } from "../lib/money";
 import { pairedTill } from "./Terminal";
 
 const periodText = (s: number) =>
-  s >= 604800 ? "week" : s >= 3600 ? `${s / 3600 === 1 ? "hour" : `${s / 3600} hours`}` : s >= 120 ? `${s / 60} minutes` : `${s} seconds`;
+  s >= 604800 ? "one week" : s >= 3600 ? `${s / 3600 === 1 ? "one hour" : `${s / 3600} hours`}` : s >= 120 ? `${s / 60} minutes` : `${s} seconds`;
 
-export function Home() {
-  const paired = pairedTill();
+function Arrow({ diagonal = false }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"
+    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path transform={diagonal ? "rotate(-45 12 12)" : undefined} d="M4 12h16m-7-7 7 7-7 7" />
+  </svg>;
+}
+
+function Brand() {
+  return <a href="#home" className="tf-brand"><img src="/mark.svg" alt="" />Tillfront</a>;
+}
+
+function Navigation() {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="landing">
-      {paired && (
-        <div className="lp-wrap">
-          <div className="walletbar">
-            <span>This phone is a staff terminal.</span>
-            <Link to={`/terminal/${paired}`}>Open the register</Link>
-          </div>
-        </div>
-      )}
-      <Hero />
-      <LiveStrip />
-      <Problem />
-      <HowItWorks />
-      <Calculator />
-      <Features />
-      <Lenders />
-      <Compare />
-      <Stack />
-      <Faq />
-      <FinalCta />
-      <Footer />
-    </div>
+    <header className="tf-header" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      <Brand />
+      <nav aria-label="Main" id="tf-menu" className={open ? "is-open" : ""} onClick={() => setOpen(false)}>
+        <a href="#how">How it works</a>
+        <a href="#advances">Cash advances</a>
+        <a href="#faq">FAQ</a>
+        <Link to="/lend">For lenders <Arrow diagonal /></Link>
+      </nav>
+      <Link to="/merchant" className="tf-button">Open app <Arrow diagonal /></Link>
+      <button className="tf-menu-toggle" aria-label="Menu" aria-controls="tf-menu" aria-expanded={open}
+        onClick={() => setOpen(!open)}><span /><span /></button>
+    </header>
   );
 }
 
-function Hero() {
+function Hero({ paused, toggle, play }: { paused: boolean; toggle: () => void; play: () => void }) {
+  const hero = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = hero.current!;
+    if (paused) return;
+    const pointer = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      el.style.setProperty("--x", String(event.clientX / el.clientWidth - 0.5));
+      el.style.setProperty("--y", String(event.clientY / el.clientHeight - 0.5));
+    };
+    const scroll = () => el.style.setProperty("--travel", String(Math.min(1, scrollY / el.clientHeight)));
+    scroll();
+    el.addEventListener("pointermove", pointer);
+    window.addEventListener("scroll", scroll, { passive: true });
+    return () => {
+      el.removeEventListener("pointermove", pointer);
+      window.removeEventListener("scroll", scroll);
+    };
+  }, [paused]);
+
   return (
-    <section className="lp-hero">
-      <div className="lp-wrap lp-hero-grid">
-        <div>
-          <p className="lp-eyebrow">Point of sale on Stellar · live on testnet</p>
-          <h1>
-            Get paid. Earn on it.
-            <br />
-            <span>Get funded by your own sales.</span>
-          </h1>
-          <p className="lp-sub">
-            Tillfront turns any phone into a till for digital dollars. Customers pay by scanning a QR code, money lands in
-            seconds with no card fees, idle cash earns yield, and your sales history unlocks a cash advance that repays itself.
-          </p>
-          <div className="lp-ctas">
-            <Link to="/merchant">
-              <button className="primary lp-btn">Open your till</button>
-            </Link>
-            <Link to="/lend">
-              <button className="lp-btn lp-btn-ghost">Lend to merchants</button>
-            </Link>
-          </div>
-          <p className="lp-note">Free to try. Sign in with a passkey or a demo wallet, no app to install.</p>
-        </div>
-        <PhoneMock />
+    <section className="tf-hero" ref={hero}>
+      <Navigation />
+      <div className="tf-art" aria-hidden="true">
+        {["cup", "coin", "pastry", "slip"].map(item =>
+          <div key={item} className={`tf-object tf-${item}`}><div><i /></div></div>)}
       </div>
+      <div className="tf-intro">
+        <div className="tf-network"><span className="tf-dot" />Live on Stellar testnet</div>
+        <h1><span>Turn every sale</span><span>into <em>growth.</em></span></h1>
+        <p>Accept payments on your phone, earn on idle cash, and unlock funding from your sales.</p>
+        <div className="tf-actions">
+          <Link to="/merchant" className="tf-button">Open your till <Arrow /></Link>
+          <button className="tf-button tf-light" onClick={play}>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 2.5Q3 .4 5 1.6L14 7Q15.6 8 14 9L5 14.4Q3 15.6 3 13.5Z" /></svg>
+            Watch demo
+          </button>
+        </div>
+      </div>
+      <a href="#how" className="tf-scroll">Scroll to explore <Arrow /></a>
+      <button className="tf-motion" onClick={toggle} aria-label={paused ? "Enable motion" : "Pause motion"}
+        title={paused ? "Enable motion" : "Pause motion"}>
+        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+          <path d={paused ? "M3 1L15 8 3 15Z" : "M3 2h3v12H3zm7 0h3v12h-3z"} />
+        </svg>
+      </button>
     </section>
   );
 }
 
-function PhoneMock() {
-  const demoUrl = `${window.location.origin}/merchant`;
+export function Home() {
+  const paired = pairedTill();
+  const [paused, setPaused] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [demo, setDemo] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setPaused(media.matches);
+    media.addEventListener("change", update);
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("tf-visible");
+          observer.unobserve(entry.target);
+        }
+      }
+    }, { rootMargin: "0px 0px -6%" });
+    root.current!.querySelectorAll("[data-reveal]").forEach(el => observer.observe(el));
+    return () => {
+      media.removeEventListener("change", update);
+      observer.disconnect();
+    };
+  }, []);
+
   return (
-    <div className="lp-phone-stage" aria-hidden="true">
-      <div className="lp-phone">
-        <div className="lp-phone-top">Tillfront Demo Café</div>
-        <div className="lp-phone-amount">$4.50</div>
-        <div className="lp-phone-local">≈ R$26.00</div>
-        <div className="lp-phone-qr">
-          <QRCodeSVG value={demoUrl} size={150} marginSize={1} />
+    <div className="landing" ref={root} id="home" data-paused={paused}>
+      {paired && <Link className="tf-paired" to={`/terminal/${paired}`}>Staff terminal · Open the register <Arrow /></Link>}
+      <Hero paused={paused} toggle={() => setPaused(!paused)} play={() => setDemo(true)} />
+      {demo && <Demo paused={paused} close={() => setDemo(false)} />}
+      <h2 className="tf-lead" data-reveal="">One phone. One till.<br /><em>From checkout to cash flow.</em></h2>
+      <TillTour paused={paused} />
+      <Calculator />
+      <Lenders />
+      <Faq />
+      <footer className="tf-footer">
+        <div data-reveal="">
+          <h2>Ready for your <em>first sale?</em></h2>
+          <Link to="/merchant" className="tf-button">Open your till <Arrow /></Link>
         </div>
-        <div className="lp-phone-wait">Scan to pay · USDC on Stellar</div>
-      </div>
-      <div className="lp-toast lp-toast-paid">
-        <b>Paid ✓ $5.00</b>
-        <span>incl. $0.50 tip · 5 seconds</span>
-      </div>
-      <div className="lp-toast lp-toast-adv">
-        <b>Advance repaid $0.50</b>
-        <span>10% of this sale · automatic</span>
-      </div>
+        <div className="tf-width">
+          <Brand />
+          <a href="https://github.com/Prie2st/tillfront">GitHub <Arrow diagonal /></a>
+          <a href="https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail">Stellar Hacks <Arrow diagonal /></a>
+          <small>Testnet only · Apache-2.0 · Built with AI assistance</small>
+        </div>
+      </footer>
     </div>
   );
 }
 
 /** Live numbers read from the testnet contracts (and the indexer, if the API runs). */
 function LiveStrip() {
-  const { data } = usePoll(
+  const { data, error } = usePoll(
     async () => {
       const c = capital();
       const [assets, receivable] = await Promise.all([
@@ -122,17 +169,17 @@ function LiveStrip() {
   );
   const cfg = DEPLOYMENT.capitalConfig;
   const items = [
-    { label: "In the lender vault", value: data ? usd(data.assets) : "…" },
-    { label: "Lent to merchants now", value: data ? usd(data.receivable) : "…" },
+    { label: "In the lender vault", value: data ? usd(data.assets) : error ? "—" : "…" },
+    { label: "Lent to merchants now", value: data ? usd(data.receivable) : error ? "—" : "…" },
     ...(data?.tills != null ? [{ label: "Merchant tills", value: String(data.tills) }] : []),
     ...(data?.sales != null ? [{ label: "Sales through tills", value: usd(data.sales) }] : []),
     { label: "Advance fee", value: `${cfg.fee_bps / 100}% flat` },
   ];
   return (
     <section className="lp-live">
-      <div className="lp-wrap">
+      <div>
         <div className="lp-live-head">
-          <span className="lp-dot" /> Live from the contracts on Stellar testnet ·{" "}
+          <span className="tf-dot" /> {error ? "Live figures unavailable" : "Stellar testnet"} ·{" "}
           <a href={EXPLORER_CONTRACT + DEPLOYMENT.capital} target="_blank" rel="noreferrer">
             see the vault ↗
           </a>
@@ -141,77 +188,10 @@ function LiveStrip() {
           {items.map((i) => (
             <div key={i.label}>
               <div className="lp-live-value">{i.value}</div>
-              <div className="lp-live-label">{i.label}</div>
+              <div>{i.label}</div>
             </div>
           ))}
         </div>
-      </div>
-    </section>
-  );
-}
-
-function Problem() {
-  return (
-    <section className="lp-section">
-      <div className="lp-wrap">
-        <h2 className="lp-h2">Card machines take a cut, hold your money, and won't lend to you.</h2>
-        <div className="lp-cols3">
-          <div className="lp-pain">
-            <div className="lp-pain-n">1.5–3.5%</div>
-            <p>What a card payment typically costs a small shop, plus terminal rental and fixed fees per sale.</p>
-          </div>
-          <div className="lp-pain">
-            <div className="lp-pain-n">1–3 days</div>
-            <p>How long card money usually takes to reach the shop. Until then it's not yours to use.</p>
-          </div>
-          <div className="lp-pain">
-            <div className="lp-pain-n">No credit</div>
-            <p>Small merchants, especially in emerging markets, rarely get working capital, even with steady sales.</p>
-          </div>
-        </div>
-        <p className="lp-answer">
-          Tillfront settles in seconds, charges no card fees, puts idle cash to work, and treats your on-chain sales as
-          your credit history.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function HowItWorks() {
-  const cfg = DEPLOYMENT.capitalConfig;
-  const steps = [
-    {
-      t: "Get paid",
-      d: "Ring up a sale on any phone. The customer scans the QR and pays in USDC with a passkey or any Stellar wallet. It lands in your till in about 5 seconds.",
-    },
-    {
-      t: "Earn on it",
-      d: "Choose how much to keep ready. The rest is lent out in the Blend lending pool and earns yield. Withdrawals pull it back automatically.",
-    },
-    {
-      t: "Get funded",
-      d: `Every sale is recorded on-chain. With steady sales, draw up to ${cfg.limit_bps / 100}% of your recent sales as a cash advance. Flat ${cfg.fee_bps / 100}% fee, no interest.`,
-    },
-    {
-      t: "Repay without thinking",
-      d: `${cfg.repay_bps / 100}% of every incoming payment goes to the lenders until the advance is repaid. Slow week? You repay less. No schedule, no late fees.`,
-    },
-  ];
-  return (
-    <section className="lp-section lp-alt" id="how">
-      <div className="lp-wrap">
-        <p className="lp-eyebrow">How it works</p>
-        <h2 className="lp-h2">One till: payments, savings and credit.</h2>
-        <ol className="lp-steps">
-          {steps.map((s, i) => (
-            <li key={s.t}>
-              <span className="lp-step-n">{i + 1}</span>
-              <h3>{s.t}</h3>
-              <p>{s.d}</p>
-            </li>
-          ))}
-        </ol>
       </div>
     </section>
   );
@@ -230,18 +210,17 @@ function Calculator() {
   const weeks = weekly > 0 ? (advance + fee) / (weekly * repayPct) : 0;
   const fmt = (n: number) => n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   return (
-    <section className="lp-section">
-      <div className="lp-wrap lp-calc">
+    <section className="lp-section" data-reveal="" id="advances">
+      <div className="lp-calc">
         <div>
-          <p className="lp-eyebrow">The advance, in numbers</p>
-          <h2 className="lp-h2">What could your sales unlock?</h2>
-          <p className="lp-muted">
-            Using the vault's live terms: up to {cfg.limit_bps / 100}% of your last {cfg.window_periods} weeks of sales
-            (with sales in at least {cfg.min_active_periods} of them), capped at {fmt(max)}; {cfg.fee_bps / 100}% flat fee;{" "}
-            {cfg.repay_bps / 100}% of each sale repays it.
+          <p className="lp-eyebrow">Cash advances</p>
+          <h2>What could your sales unlock?</h2>
+          <p>
+            Estimate an advance of up to {cfg.limit_bps / 100}% of sales over {cfg.window_periods} weeks, capped at {fmt(max)}.
+            You need sales in at least {cfg.min_active_periods} weeks. Your till repays {cfg.repay_bps / 100}% of each sale.
           </p>
           <label htmlFor="weekly" className="lp-calc-label">
-            Your weekly sales through the till: <b>{fmt(weekly)}</b>
+            Weekly sales <b>{fmt(weekly)}</b>
           </label>
           <input
             id="weekly"
@@ -249,6 +228,7 @@ function Calculator() {
             min={100}
             max={10000}
             step={100}
+            aria-valuetext={fmt(weekly)}
             value={weekly}
             onChange={(e) => setWeekly(Number(e.target.value))}
           />
@@ -259,47 +239,16 @@ function Calculator() {
             <b>{fmt(advance)}</b>
           </div>
           <div>
-            <span>Flat fee</span>
+            <span>Flat fee ({cfg.fee_bps / 100}%)</span>
             <b>{fmt(fee)}</b>
           </div>
           <div>
-            <span>Repaid automatically in about</span>
+            <span>Estimated repayment time</span>
             <b>{weeks < 1 ? "1 week" : `${Math.round(weeks)} weeks`}</b>
           </div>
-          <p className="lp-muted small">
-            Illustration with weekly periods. The testnet demo uses {periodText(DEPLOYMENT.periodSecs)}-long periods so it
-            can be tried in a day.
+          <p>
+            This example assumes steady weekly sales. Each testnet period lasts {periodText(DEPLOYMENT.periodSecs)}.
           </p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Features() {
-  const f = [
-    ["🔑", "No seed phrase, no fees", "Merchants, customers and lenders sign in with Face ID, a fingerprint or Windows Hello. Network fees are sponsored."],
-    ["🌉", "Pay from any chain", "Customers holding USDC on Base, Ethereum or Arbitrum pay through Circle CCTP. It lands on Stellar in about a minute."],
-    ["📱", "Staff phones", "Pair a staff phone with a QR code. It rings up sales and shows the payment code, but holds no keys and can't move money."],
-    ["💸", "Tips and refunds", "Customers add a tip at checkout. Refund all or part of an order in one tap; it goes back to the wallet that paid."],
-    ["🧾", "Receipts from the chain", "Every payment has a printable receipt with the shop name, tip, refunds and the transaction, read straight from Stellar."],
-    ["🌍", "Prices in your currency", "Show amounts in EUR, GBP, MXN, BRL, ARS and more, with live rates from the Reflector oracle. Settlement stays in USDC."],
-    ["📒", "Ready for your books", "Download a CSV of sales, tips, refunds and withdrawals with transaction hashes. Full history is kept by our indexer."],
-    ["🔍", "Nothing hidden", "Sales, advances and repayments are public contract events. Lenders see every merchant and every repayment as it happens."],
-  ];
-  return (
-    <section className="lp-section lp-alt">
-      <div className="lp-wrap">
-        <p className="lp-eyebrow">Built for the counter</p>
-        <h2 className="lp-h2">Everything a small shop needs, nothing it has to install.</h2>
-        <div className="lp-features">
-          {f.map(([icon, t, d]) => (
-            <div key={t} className="lp-feature">
-              <div className="lp-feature-icon">{icon}</div>
-              <h3>{t}</h3>
-              <p>{d}</p>
-            </div>
-          ))}
         </div>
       </div>
     </section>
@@ -309,165 +258,39 @@ function Features() {
 function Lenders() {
   const cfg = DEPLOYMENT.capitalConfig;
   return (
-    <section className="lp-section">
-      <div className="lp-wrap lp-split">
+    <section className="tf-lenders" data-reveal="">
+      <div className="tf-width">
         <div>
-          <p className="lp-eyebrow">For lenders</p>
-          <h2 className="lp-h2">Yield from real shop sales, repaid at the till.</h2>
-          <ul className="lp-list">
-            <li>Deposit USDC into a shared vault and get shares. The vault funds merchant advances.</li>
-            <li>Every advance pays a flat {cfg.fee_bps / 100}% fee, which raises the share price.</li>
-            <li>Repayment can't be skipped: the till contract sends {cfg.repay_bps / 100}% of every payment it receives to the vault before the merchant can withdraw.</li>
-            <li>Bring USDC from another chain with Circle CCTP, and withdraw whatever cash the vault holds at any time.</li>
-          </ul>
-          <Link to="/lend">
-            <button className="primary lp-btn">See the vault</button>
-          </Link>
+          <div className="tf-label">For lenders</div>
+          <h2>Fund a shop’s <em>next step.</em></h2>
+          <p>Deposit test USDC into a shared vault that funds merchant advances. The vault earns a {cfg.fee_bps / 100}% flat fee per advance and receives {cfg.repay_bps / 100}% of each sale until repayment.</p>
+          <p>Withdrawals depend on available cash. Unpaid advances can cause losses.</p>
+          <Link to="/lend" className="tf-button">Explore the vault <Arrow /></Link>
         </div>
-        <div className="lp-card-stack">
-          <div className="lp-mini">
-            <span className="lp-tag">Example</span>
-            <span>Advance to a café</span>
-            <b>$20.00</b>
-            <div className="progress">
-              <div style={{ width: "62%" }} />
-            </div>
-            <span className="small">$13.15 of $21.20 repaid · from 42 sales</span>
-          </div>
-          <div className="lp-mini lp-mini-off">
-            <span className="lp-tag">Example</span>
-            <span>Share price</span>
-            <b>1.0032</b>
-            <span className="small">up from 1.0000 · fees earned</span>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Compare() {
-  const rows = [
-    ["Fee per payment", "Typically 1.5–3.5% + fixed fees", "No card fees; a fraction of a cent of network fee, sponsored for passkey wallets"],
-    ["Money available", "Typically 1–3 business days", "In about 5 seconds"],
-    ["Hardware", "Card terminal", "Any phone; staff phones pair by QR"],
-    ["Idle cash", "Sits in the account", "Earns in a lending pool, if you want"],
-    ["Working capital", "Bank loan or none", "Advance from your sales, repaid by them"],
-    ["Records", "The processor's statements", "Public, verifiable, exportable"],
-  ];
-  return (
-    <section className="lp-section lp-alt">
-      <div className="lp-wrap">
-        <h2 className="lp-h2">A card terminal next to Tillfront</h2>
-        <div className="lp-table-wrap">
-          <table className="lp-table">
-            <thead>
-              <tr>
-                <th />
-                <th>Card terminal</th>
-                <th>Tillfront</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(([k, a, b]) => (
-                <tr key={k}>
-                  <th>{k}</th>
-                  <td>{a}</td>
-                  <td>{b}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Stack() {
-  const s = [
-    ["Soroban smart contracts", "Till, Capital vault and Factory, in Rust"],
-    ["Protocol 30 muxed addresses", "Plain transfers to a till are still split for repayment"],
-    ["Blend", "Lending pool for idle balances"],
-    ["Circle CCTP", "USDC from other chains"],
-    ["Reflector", "On-chain exchange rates"],
-    ["Smart Account Kit", "Passkey wallets with sponsored fees"],
-  ];
-  return (
-    <section className="lp-section">
-      <div className="lp-wrap">
-        <p className="lp-eyebrow">Under the hood</p>
-        <h2 className="lp-h2">Built on what Stellar shipped this year.</h2>
-        <div className="lp-stack">
-          {s.map(([t, d]) => (
-            <div key={t}>
-              <b>{t}</b>
-              <span>{d}</span>
-            </div>
-          ))}
-        </div>
+        <LiveStrip />
       </div>
     </section>
   );
 }
 
 function Faq() {
-  const q = [
-    ["Is this real money?", "Not yet. Tillfront runs on Stellar testnet with test USDC. Nothing is audited, so don't use it with real funds."],
-    ["Do customers need a crypto wallet?", "No. They can pay with a passkey (Face ID, fingerprint, Windows Hello), which creates a wallet in seconds with no seed phrase and no fees. Any Stellar wallet works too."],
-    ["What if a merchant stops repaying?", "Repayment comes out of every payment the till receives, so it can't be skipped there. A merchant could still send customers elsewhere; like card-processor cash advances, limits grow with history, and an advance that goes bad is written off as a loss for lenders and the till is blocked from new ones."],
-    ["Which currencies?", "Payments settle in USDC. Prices can be shown in EUR, GBP, CHF, CAD, MXN, ARS, BRL and THB using live on-chain rates."],
-    ["Is it open source?", "Yes, Apache-2.0. Contracts, app, API, indexer and deploy scripts are all in the repository, with contract IDs and transactions listed in the README."],
+  const questions = [
+    ["Can I use real money?", "Tillfront runs on Stellar testnet with test USDC. The contracts haven’t been audited. Use test funds only."],
+    ["What does my customer need?", "A phone to scan the QR code. A passkey creates a wallet with Face ID, a fingerprint or Windows Hello. Customers can also use an existing Stellar wallet. Passkey network fees are sponsored."],
+    ["Can my staff take payments?", "Pair a staff phone by QR to ring up sales. The phone holds no keys and can’t withdraw, refund or borrow. From your dashboard you can refund payments, print receipts and export sales as a CSV."],
+    ["Can I show prices in local currency?", "Yes. Reflector exchange rates let you display prices in currencies including EUR, GBP, MXN and BRL. Payments settle in USDC on Stellar. Customers can also send test USDC from Base, Ethereum or Arbitrum through Circle CCTP."],
+    ["What happens if sales slow down?", "A percentage of each sale repays your advance. Fewer sales mean smaller repayments, with no fixed schedule or late fees. A merchant who stops using the till may leave an unpaid balance. A write-off reduces the vault’s assets and blocks new advances for that till."],
+    ["Is Tillfront open source?", "Yes. The Soroban contracts, web app, API, indexer and deployment scripts are available on GitHub under the Apache 2.0 license."],
   ];
   return (
-    <section className="lp-section lp-alt">
-      <div className="lp-wrap lp-faq">
-        <h2 className="lp-h2">Questions</h2>
-        {q.map(([t, d]) => (
-          <details key={t}>
-            <summary>{t}</summary>
-            <p>{d}</p>
-          </details>
-        ))}
-      </div>
+    <section className="tf-faq tf-width" id="faq" data-reveal="">
+      <h2>Common <em>questions.</em></h2>
+      <div>{questions.map(([q, a]) => (
+        <details key={q}>
+          <summary>{q}</summary>
+          <p>{a}</p>
+        </details>
+      ))}</div>
     </section>
-  );
-}
-
-function FinalCta() {
-  return (
-    <section className="lp-final">
-      <div className="lp-wrap">
-        <h2>Ring up your first sale in a minute.</h2>
-        <p>Open a till, show the QR, pay it from your phone. It's all on testnet, so try anything.</p>
-        <div className="lp-ctas lp-ctas-center">
-          <Link to="/merchant">
-            <button className="primary lp-btn">Open your till</button>
-          </Link>
-          <Link to="/lend">
-            <button className="lp-btn lp-btn-ghost-dark">Lend to merchants</button>
-          </Link>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Footer() {
-  return (
-    <footer className="lp-footer">
-      <div className="lp-wrap lp-footer-row">
-        <span>
-          <b>
-            Till<span className="lp-accent">front</span>
-          </b>{" "}
-          · Built for{" "}
-          <a href="https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail" target="_blank" rel="noreferrer">
-            Stellar Hacks: Full Orbit
-          </a>
-        </span>
-        <span>Testnet only · Apache-2.0 · Built with AI assistance</span>
-      </div>
-    </footer>
   );
 }
