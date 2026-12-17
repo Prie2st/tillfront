@@ -11,5 +11,20 @@
   "factory": "CCTTN6OHKKRE6746EGNNJL4W55BAT3NSLGHC6EEHDIMT3T7FFZCTWP4Y",
   "tillWasmHash": "3c3d21ade0de4db9fdf3988e6fb9b900df84b9d247cf5c2fe6ed73d1c4c27db8",
   "periodSecs": 3600,
-  "capitalConfig": {"fee_bps":600,"repay_bps":1000,"limit_bps":5000,"window_periods":4,"min_active_periods":2,"max_advance":"50000000000"}
+  "capitalConfig": {
+    "fee_bps": 600,
+    "repay_bps": 1000,
+    "limit_bps": 5000,
+    "window_periods": 4,
+    "min_active_periods": 2,
+    "max_advance": "50000000000"
+  },
+  "cctp": {
+    "domain": 27,
+    "forwarder": "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ",
+    "messageTransmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+    "tokenMessengerMinter": "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "swap": "CDQ3F723U42BQZB3PSBQGYPDJ73EO6J3Y3CUAUKAMXCQ6OCJZ3G53IEN"
+  }
 }

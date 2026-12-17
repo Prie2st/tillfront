@@ -29,7 +29,14 @@ import { relay, type RelayConfig } from "./relay.js";
 const env = process.env;
 const deployment = JSON.parse(
   readFileSync(resolve(env.DEPLOYMENT ?? "../../deployments/testnet.json"), "utf8"),
-) as { token: string; network: string; capital: string; factory: string; tillWasmHash: string };
+) as {
+  token: string;
+  network: string;
+  capital: string;
+  factory: string;
+  tillWasmHash: string;
+  cctp?: { forwarder: string; swap: string | null };
+};
 if (deployment.network !== "testnet") throw new Error("The faucet only runs on testnet.");
 
 const RPC_URL = env.RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -49,7 +56,14 @@ const relayConfig: RelayConfig | null = sponsor
       server,
       passphrase: PASSPHRASE,
       sponsor,
-      allowedContracts: [deployment.token, deployment.capital, deployment.factory],
+      // Plus Circle's CCTP forwarder (completes a cross-chain deposit; needs no
+      // user signature) and the testnet USDC swap.
+      allowedContracts: [
+        deployment.token,
+        deployment.capital,
+        deployment.factory,
+        ...(deployment.cctp ? [deployment.cctp.forwarder, deployment.cctp.swap ?? ""] : []),
+      ].filter(Boolean),
       tillWasmHash: deployment.tillWasmHash,
       accountWasmHashes: ACCOUNT_WASM_HASHES,
     }

@@ -42,14 +42,15 @@ export async function tokenBalance(holder: string, token = DEPLOYMENT.token): Pr
   }
 }
 
-/** The classic asset behind the deployment's token ("CODE:ISSUER"), if any. */
-let assetCache: Asset | null | undefined;
-export async function tokenAsset(): Promise<Asset | null> {
-  if (assetCache !== undefined) return assetCache;
-  const name = await read<string>(DEPLOYMENT.token, "name");
+/** The classic asset behind a token contract ("CODE:ISSUER"), if any. Defaults to the deployment's token. */
+const assetCache = new Map<string, Asset | null>();
+export async function tokenAsset(token = DEPLOYMENT.token): Promise<Asset | null> {
+  if (assetCache.has(token)) return assetCache.get(token)!;
+  const name = await read<string>(token, "name");
   const [code, issuer] = name.split(":");
-  assetCache = issuer ? new Asset(code, issuer) : null;
-  return assetCache;
+  const asset = issuer ? new Asset(code, issuer) : null;
+  assetCache.set(token, asset);
+  return asset;
 }
 
 export async function accountExists(address: string): Promise<boolean> {
@@ -66,8 +67,10 @@ export async function friendbot(address: string): Promise<void> {
   if (!r.ok && !(await accountExists(address))) throw new Error("Testnet faucet (friendbot) failed");
 }
 
-export async function hasTrustline(address: string): Promise<boolean> {
-  const asset = await tokenAsset();
+/** Contract accounts (C...) hold any token without a trustline. */
+export async function hasTrustline(address: string, token = DEPLOYMENT.token): Promise<boolean> {
+  if (address.startsWith("C")) return true;
+  const asset = await tokenAsset(token);
   if (!asset) return true;
   const r = await fetch(
     `https://horizon-testnet.stellar.org/accounts/${address}`,
@@ -98,8 +101,12 @@ export async function submitClassic(
   return sent.hash;
 }
 
-export async function addTrustline(address: string, sign: (xdr: string) => Promise<string>) {
-  const asset = await tokenAsset();
+export async function addTrustline(
+  address: string,
+  sign: (xdr: string) => Promise<string>,
+  token = DEPLOYMENT.token,
+) {
+  const asset = await tokenAsset(token);
   if (!asset) return;
   await submitClassic(address, Operation.changeTrust({ asset }), sign);
 }

@@ -6,6 +6,7 @@ members = [
     "contracts/capital",
     "contracts/factory",
     "contracts/mock_blend",
+    "contracts/usdc_swap",
     "contracts/tests",
 ]
 # `cargo test` at the root runs the integration tests only. The contract

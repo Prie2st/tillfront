@@ -28,7 +28,7 @@ Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hac
                               Merchant withdraws                                                   LP share price grows with fees
 ```
 
-1. **Get paid.** The till shows a QR code (or the customer taps an NFC sticker) that opens a payment page. The customer pays with a passkey wallet (no app, no seed phrase) or any Stellar wallet. Each order has its own on-chain record. Payments sent straight to the till by a plain wallet transfer, including to a per-order [muxed contract address](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md) (Protocol 30), are picked up by `sync`.
+1. **Get paid.** The till shows a QR code (or the customer taps an NFC sticker) that opens a payment page. The customer pays with a passkey wallet (Face ID / fingerprint / Windows Hello: no app, no seed phrase, no network fee) or any Stellar wallet. A customer whose USDC is on another chain (Base, Ethereum, Arbitrum) can bring it over with Circle CCTP right from the payment page. Each order has its own on-chain record. Payments sent straight to the till by a plain wallet transfer, including to a per-order [muxed contract address](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0084.md) (Protocol 30), are picked up by `sync`.
 2. **Earn.** Idle balance above what the merchant wants to keep liquid is supplied to a [Blend](https://blend.capital) lending pool. Withdrawals pull it back automatically.
 3. **Get financed.** The Capital vault reads the till's on-chain sales history. A merchant with enough recent sales can draw an advance (demo terms: up to 50% of the last 4 periods' sales, 6% flat fee).
 4. **Repay automatically.** While an advance is open, the till sends 10% of **every** incoming payment to the vault until it is repaid. This applies to all money that reaches the till, whichever way it arrived: `withdraw` always runs `sync` first, so the merchant cannot move un-split money out.
@@ -55,23 +55,41 @@ All contracts are Rust / Soroban SDK 30, in [`contracts/`](contracts).
 | [`capital`](contracts/capital/src/lib.rs) | LP vault (`deposit`/`withdraw`, shares), underwriting (`limit`), `request_advance`, automatic and manual repayment, `write_off`. |
 | [`factory`](contracts/factory/src/lib.rs) | Deploys one till per merchant and registers it with the vault, so the vault only lends to tills running this code. |
 | [`mock_blend`](contracts/mock_blend/src/lib.rs) | Minimal stand-in for a Blend v2 pool (supply/withdraw), with the exact types of the live pool. Used in tests, and as a labelled fallback on testnet. |
+| [`usdc_swap`](contracts/usdc_swap/src/lib.rs) | **Testnet only.** CCTP mints Circle's test USDC on Stellar, while the Blend testnet pool (and so our tills) use Blend's test USDC. This swaps 1:1 from a reserve, and `pay` / `deposit` swap and pay a till / fund the vault in one call. Not needed on mainnet, where both are the same USDC. |
 | [`interfaces`](contracts/interfaces/src/lib.rs) | Shared types, cross-contract interfaces, and the subset of the Blend v2 pool interface we call. |
 
 **LP accounting:** `total_assets = cash in the vault + outstanding principal`. Repayments are split pro-rata into principal (turns receivable back into cash) and fee (new cash, raises the share price). LPs can withdraw up to the cash on hand.
 
+## No seed phrase, no fees: passkeys and sponsored transactions
+
+Merchants, customers and lenders can all sign in with a **passkey**. [Smart Account Kit](https://github.com/kalepail/smart-account-kit) creates a smart-account wallet (a contract account) whose signer is the passkey, so there is no seed phrase. A contract account can't pay network fees, so the app sends its signed calls to our relayer ([`apps/server/src/relay.ts`](apps/server/src/relay.ts)), which wraps them in a transaction paid by a sponsor account.
+
+The relayer only sponsors calls to this deployment's contracts (token, vault, factory, tills checked by their on-chain code hash, the testnet USDC swap and Circle's CCTP forwarder) and the creation of smart-account wallets; anything else is refused. It is rate-limited per IP.
+
+## Deposit from any chain: Circle CCTP
+
+A customer (or lender) with USDC on **Base, Ethereum or Arbitrum** (Sepolia testnets) can land it on Stellar from inside the app ([`apps/web/src/lib/cctp.ts`](apps/web/src/lib/cctp.ts)):
+
+1. **Burn on the source chain** (MetaMask or any injected EVM wallet): `depositForBurnWithHook` to Stellar (CCTP domain 27). Following [Circle's rules for Stellar](https://developers.circle.com/cctp/references/stellar), the mint recipient and caller are Circle's `CctpForwarder` contract and the hook data names the user's Stellar wallet. Fast transfer, so it's attested in seconds; Circle's fee is about 0.01%.
+2. **Attestation:** the app polls Circle's Iris API until the burn is signed.
+3. **Mint on Stellar:** `CctpForwarder.mint_and_forward` needs no signature, so the app submits it through our relayer. The user pays no Stellar fee.
+4. **Pay:** the payment page sees the USDC that arrived and pays the till with it in one transaction (on testnet through the USDC swap above).
+
+If the page is closed mid-transfer, it picks the transfer up again on the next visit.
+
 ## What works today
 
 - [x] Till, Capital vault, Factory and mock pool contracts
-- [x] 24 integration tests, run against the compiled wasm: payments and duplicate orders, direct-transfer accounting, period bucketing, underwriting limits, full advance lifecycle with automatic repayment, repayment can't be bypassed, LP share price and liquidity limits, write-offs, yield accrual and auto-divest on withdraw, factory deployment
+- [x] 31 integration tests, run against the compiled wasm: payments and duplicate orders, direct-transfer accounting, period bucketing, underwriting limits, full advance lifecycle with automatic repayment, repayment can't be bypassed, LP share price and liquidity limits, write-offs, yield accrual and auto-divest on withdraw, factory deployment, the testnet USDC swap (1:1, pay-through with repayment split, vault deposit, reserve limit)
 - [x] Typed TypeScript clients generated from the contracts ([`packages/`](packages))
 - [x] Testnet deploy script ([`scripts/deploy.sh`](scripts/deploy.sh)) and keeper bot ([`apps/keeper`](apps/keeper))
 - [x] Full end-to-end run on testnet against the **real Blend pool** (trial deployment on 2026-12-15: till creation, LP deposit, payments, advance, automatic repayment from a sale and from a plain transfer, yield deposit into Blend, withdrawal back out of Blend), plus the keeper discovering the till and syncing a direct transfer. Reproducible with [`scripts/smoke.sh`](scripts/smoke.sh).
 - [ ] Final testnet deployment (after the December testnet reset, which wipes the trial; contract IDs and transaction hashes will be listed here)
 - [x] Web app ([`apps/web`](apps/web)): merchant dashboard (balance, yield, sales history, advance offer and repayment progress, withdraw, keep-liquid setting), till keypad with payment QR / link, customer payment page, lender page with live vault stats. Clicked through end to end on testnet with demo wallets: open till, two QR payments, take advance, automatic repayment from the next sale, move idle balance into Blend, lender deposit.
 - [x] Demo wallets (throwaway testnet keys, auto-funded and USDC-enabled) and a test-USDC faucet ([`apps/server`](apps/server)), so the app can be tried without installing a wallet
-- [ ] Passkey sign-in for customers
+- [x] Passkey wallets with sponsored fees for merchants, customers and lenders. The relayer is tested on testnet (a sponsored payment [went through](https://stellar.expert/explorer/testnet/tx/94ebc7b42b41bf83148c3b7b24ea2e873215f9f4ce14b56f72779fa2783b43bb); calls outside the allow-list are refused). **Not yet done by a person:** creating a passkey and paying with it, which needs a real biometric prompt.
+- [x] Circle CCTP deposits from Base / Ethereum / Arbitrum Sepolia into a Stellar wallet, then paying a till or funding the vault with them. Checked on testnet: the USDC swap pays a till with Circle's USDC in one transaction, with the automatic advance repayment ([tx](https://stellar.expert/explorer/testnet/tx/1f3b7ac51eeec65810ca27cbac55905f8bcc05d259aab577e132a30ac147cce8)); the relayer submits `mint_and_forward` to Circle's forwarder; Base Sepolia's TokenMessengerV2 accepts our burn call to Stellar (simulated). **Not yet run end to end** with a real burn from an EVM wallet.
 - [ ] Event indexer for history beyond the RPC's 7-day window
-- [ ] Fee sponsorship for customers (OpenZeppelin Channels)
 
 ## How to run
 
@@ -93,15 +111,23 @@ YIELD=blend ./scripts/deploy.sh    # real Blend testnet pool + its test USDC
 # or
 YIELD=mock  ./scripts/deploy.sh    # own test USDC + mock pool
 ```
-Writes `deployments/testnet.json`.
+Writes `deployments/testnet.json`. Then, for cross-chain deposits:
+```bash
+./scripts/deploy-cctp.sh   # records Circle's CCTP addresses; on testnet deploys and funds the USDC swap
+```
 
 ### Run the web app
 ```bash
 npm install
 npm run bindings && npm run build:clients     # typed clients from ./wasm (after ./scripts/build.sh)
-FAUCET_SECRET=<testnet account holding the token> npm run api   # optional: test-USDC faucet for demo wallets
+# API (optional): test-USDC faucet for demo wallets, and the fee relayer for passkey wallets
+FAUCET_SECRET=<testnet account holding the token> SPONSOR_SECRET=<funded testnet account> npm run api
 npm run web                                    # http://localhost:5173
 ```
+If port 8787 is taken, run the API with `PORT=8788` and the web app with `API_PORT=8788`.
+
+Cross-chain deposits need an EVM wallet (MetaMask, Rabby) on Base, Ethereum or Arbitrum Sepolia with a little test ETH for gas, and test USDC from [faucet.circle.com](https://faucet.circle.com).
+
 Open `/merchant` to open a till and take a payment (the QR / "Open payment page" link is the customer side), `/lend` to fund the vault. Browser wallets (Varial/Freighter, LOBSTR, xBull…) must be set to **Testnet**; or use the built-in demo wallet.
 
 ### Run the end-to-end flow on testnet
@@ -130,6 +156,8 @@ export CARGO_TARGET_DIR=C:/rust-target
 
 - **Testnet only.** Nothing here is audited. Do not use real funds.
 - **Testnet USDC.** With `YIELD=blend` the app uses Blend's own testnet USDC (required to earn Blend yield on testnet), not Circle's testnet USDC. With `YIELD=mock` it uses a test token we issue, and yield is simulated by the mock pool.
+- **Two testnet USDCs.** CCTP mints Circle's test USDC; our tills use Blend's. The [`usdc_swap`](contracts/usdc_swap/src/lib.rs) contract bridges them 1:1 from a reserve we fund. On mainnet it isn't needed.
+- **Period boundaries.** A till buckets sales by period. If a period ends between a transaction's simulation and its execution, the transaction fails once; the app re-simulates and retries.
 - **Bypass risk.** Repayment is enforced on all money that reaches the till. A merchant could still ask customers to pay a different address. Like card-processor merchant cash advances (Stripe Capital, Shopify Capital), the protection is economic: limits grow with history, and bypassing loses access to future credit. The admin can write off and block a till.
 - **Underwriting is deliberately simple** (a share of recent sales). It is a starting point, not a credit model.
 - **Built with AI assistance.** The code was written with an AI coding assistant (Claude), directed and reviewed by the author.

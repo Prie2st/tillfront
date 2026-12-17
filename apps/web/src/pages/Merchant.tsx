@@ -35,7 +35,7 @@ function MerchantHome({ wallet }: { wallet: Wallet }) {
           disabled={open.busy}
           onClick={() =>
             open.run(async () => {
-              const r = await send(factory(wallet).create_till({ merchant: wallet.address }));
+              const r = await send(factory(wallet).create_till({ merchant: wallet.address }), wallet);
               await refresh();
               return r.hash;
             }, explain)
@@ -183,7 +183,7 @@ function AdvanceCard({ wallet, tillId, s, onChange }: { wallet: Wallet; tillId: 
               onClick={() =>
                 take.run(async () => {
                   const amt = amount ? toUnits(amount) : s.limit;
-                  const r = await send(capital(wallet).request_advance({ till: tillId, amount: amt }));
+                  const r = await send(capital(wallet).request_advance({ till: tillId, amount: amt }), wallet);
                   setAmount("");
                   onChange();
                   return r.hash;
@@ -236,7 +236,7 @@ function MoneyCard({ wallet, tillId, s, onChange }: { wallet: Wallet; tillId: st
           disabled={wd.busy || s.balance === 0n}
           onClick={() =>
             wd.run(async () => {
-              const r = await send(t.withdraw({ to: wallet.address, amount: amount ? toUnits(amount) : s.balance }));
+              const r = await send(t.withdraw({ to: wallet.address, amount: amount ? toUnits(amount) : s.balance }), wallet);
               setAmount("");
               onChange();
               return r.hash;
@@ -258,8 +258,8 @@ function MoneyCard({ wallet, tillId, s, onChange }: { wallet: Wallet; tillId: st
           disabled={kp.busy || !keep}
           onClick={() =>
             kp.run(async () => {
-              const r = await send(t.set_keep_idle({ keep_idle: toUnits(keep) }));
-              await send(till(tillId, wallet).rebalance());
+              const r = await send(t.set_keep_idle({ keep_idle: toUnits(keep) }), wallet);
+              await send(till(tillId, wallet).rebalance(), wallet);
               setKeep("");
               onChange();
               return r.hash;

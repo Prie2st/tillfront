@@ -11,3 +11,4 @@ test_snapshots/
 wasm/
 apps/keeper/data/
 .claude/
+*.tsbuildinfo

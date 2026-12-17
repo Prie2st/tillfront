@@ -16,6 +16,17 @@ export const DEPLOYMENT = deployment as {
   factory: string;
   periodSecs: number;
   tokenKind: string;
+  /** Cross-chain deposits through Circle CCTP (see scripts/deploy-cctp.sh). */
+  cctp?: {
+    domain: number;
+    forwarder: string;
+    messageTransmitter: string;
+    tokenMessengerMinter: string;
+    /** The USDC that CCTP mints on Stellar. */
+    usdc: string;
+    /** Testnet-only 1:1 swap into the till token; null when it is the same token. */
+    swap: string | null;
+  };
   capitalConfig: {
     fee_bps: number;
     repay_bps: number;

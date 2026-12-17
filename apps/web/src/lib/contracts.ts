@@ -1,6 +1,7 @@
 import { Client as TillClient } from "@tillfront/till";
 import { Client as CapitalClient } from "@tillfront/capital";
 import { Client as FactoryClient } from "@tillfront/factory";
+import { Client as SwapClient } from "@tillfront/usdc-swap";
 import type { contract } from "@stellar/stellar-sdk";
 import { DEPLOYMENT, NETWORK_PASSPHRASE, RPC_URL } from "./config";
 import type { Wallet } from "./wallet";
@@ -17,6 +18,9 @@ const base = (w?: Wallet) => ({
 export const till = (id: string, w?: Wallet) => new TillClient({ contractId: id, ...base(w) });
 export const capital = (w?: Wallet) => new CapitalClient({ contractId: DEPLOYMENT.capital, ...base(w) });
 export const factory = (w?: Wallet) => new FactoryClient({ contractId: DEPLOYMENT.factory, ...base(w) });
+/** Testnet USDC swap (CCTP USDC -> till token); null if not deployed or not needed. */
+export const usdcSwap = (w?: Wallet) =>
+  DEPLOYMENT.cctp?.swap ? new SwapClient({ contractId: DEPLOYMENT.cctp.swap, ...base(w) }) : null;
 
 /**
  * Signs and submits a contract call. Returns the tx hash and, for browser/demo
@@ -32,8 +36,17 @@ export async function send<T>(
     const { hash } = await wallet.submit(tx as contract.AssembledTransaction<unknown>);
     return { hash };
   }
-  const sent = await tx.signAndSend();
-  return { result: sent.result, hash: sent.sendTransactionResponse?.hash };
+  try {
+    const sent = await tx.signAndSend();
+    return { result: sent.result, hash: sent.sendTransactionResponse?.hash };
+  } catch (e) {
+    // A till buckets sales by period. If a period ends between simulation and
+    // execution, the call touches a key that wasn't simulated: simulate again once.
+    if (!/outside of the footprint/.test(String(e))) throw e;
+    await tx.simulate();
+    const sent = await tx.signAndSend();
+    return { result: sent.result, hash: sent.sendTransactionResponse?.hash };
+  }
 }
 
 // Contract error codes (see TillError / CapitalError in the contracts).
@@ -54,12 +67,18 @@ const CAPITAL_ERRORS: Record<number, string> = {
   11: "That's more than what's owed.",
 };
 
+const SWAP_ERRORS: Record<number, string> = {
+  1: "Enter an amount above zero.",
+  2: "The testnet USDC swap is out of funds right now. Try a smaller amount.",
+};
+
 /** Turns contract/SDK errors into a readable line. */
-export function explain(e: unknown, source: "till" | "capital" | "other" = "other"): string {
+export function explain(e: unknown, source: "till" | "capital" | "swap" | "other" = "other"): string {
   const msg = e instanceof Error ? e.message : String(e);
   const code = msg.match(/Error\(Contract, #(\d+)\)/)?.[1];
   if (code) {
-    const table = source === "till" ? TILL_ERRORS : source === "capital" ? CAPITAL_ERRORS : {};
+    const table =
+      source === "till" ? TILL_ERRORS : source === "capital" ? CAPITAL_ERRORS : source === "swap" ? SWAP_ERRORS : {};
     if (table[Number(code)]) return table[Number(code)];
   }
   if (msg.includes("trustline")) return "This account can't hold USDC yet (no trustline).";

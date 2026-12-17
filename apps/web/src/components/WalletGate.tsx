@@ -20,6 +20,12 @@ const ROLE_TEXT: Record<Role, string> = {
   lender: "Connect the wallet you lend from.",
 };
 
+const PASSKEY_CTA: Record<Role, string> = {
+  merchant: "Open your till with a passkey",
+  customer: "Pay with a passkey",
+  lender: "Lend with a passkey",
+};
+
 /** Asks the user to connect (browser wallet or demo wallet), then renders children with it. */
 export function WalletGate({ role, children }: { role: Role; children: (w: Wallet) => ReactNode }) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -46,7 +52,7 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
     try {
       setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
       const restored = mode === "new" ? await restorePasskeyWallet().catch(() => null) : null;
-      const w = restored ?? (mode === "new" ? await createPasskeyWallet() : await connectExistingPasskey());
+      const w = restored ?? (mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey());
       rememberChoice(role, "passkey");
       setWallet(w);
     } catch (e) {
@@ -118,21 +124,19 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
     return (
       <div className="card gate">
         <p>{ROLE_TEXT[role]}</p>
-        {role === "customer" && (
-          <div style={{ marginBottom: 12 }}>
-            <button className="primary big" disabled={!!busy} onClick={() => usePasskey("new")}>
-              Pay with a passkey
+        <div style={{ marginBottom: 12 }}>
+          <button className="primary big" disabled={!!busy} onClick={() => usePasskey("new")}>
+            {PASSKEY_CTA[role]}
+          </button>
+          <p className="muted small">
+            Face ID, fingerprint or Windows Hello. No app, no seed phrase, no network fees.{" "}
+            <button className="link" disabled={!!busy} onClick={() => usePasskey("existing")}>
+              I already have a passkey wallet
             </button>
-            <p className="muted small">
-              Face ID, fingerprint or Windows Hello. No app, no seed phrase, no network fees.{" "}
-              <button className="link" disabled={!!busy} onClick={() => usePasskey("existing")}>
-                I already have a passkey wallet
-              </button>
-            </p>
-          </div>
-        )}
+          </p>
+        </div>
         <div className="row">
-          <button className={role === "customer" ? "" : "primary"} disabled={!!busy} onClick={useExtension}>
+          <button disabled={!!busy} onClick={useExtension}>
             Use a browser wallet
           </button>
           <button disabled={!!busy} onClick={useDemo}>

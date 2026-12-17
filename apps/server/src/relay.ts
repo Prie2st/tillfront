@@ -6,7 +6,8 @@
 // whose source is the SPONSOR account, pays the fee and submits it.
 //
 // To keep the sponsor from paying for arbitrary transactions it only accepts:
-//   * calls to the deployment's token, Capital vault or Factory,
+//   * calls to the deployment's token, Capital vault or Factory, and (if set up)
+//     Circle's CCTP forwarder on Stellar and the testnet USDC swap,
 //   * calls to a till running our Till code (checked by on-chain wasm hash),
 //   * creating a smart account from the allowed account wasm.
 // Response shape follows what Smart Account Kit's RelayerClient expects.

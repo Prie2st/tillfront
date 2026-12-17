@@ -13,6 +13,9 @@ pub mod capital {
 pub mod factory {
     soroban_sdk::contractimport!(file = "../../wasm/tillfront_factory.wasm");
 }
+pub mod usdc_swap {
+    soroban_sdk::contractimport!(file = "../../wasm/tillfront_usdc_swap.wasm");
+}
 pub mod mock_blend {
     soroban_sdk::contractimport!(file = "../../wasm/tillfront_mock_blend.wasm");
 }

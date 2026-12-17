@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { WalletGate } from "../components/WalletGate";
 import { Stat, TxLink, useAction, usePoll } from "../components/ui";
-import { capital, explain, send } from "../lib/contracts";
+import { CrossChainDeposit } from "../components/CrossChain";
+import { capital, explain, send, usdcSwap } from "../lib/contracts";
 import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
 import { fromUnits, toUnits, usd } from "../lib/money";
@@ -70,14 +71,15 @@ function Position({ wallet }: { wallet: Wallet }) {
   const { data: p, refresh } = usePoll(
     async () => {
       const c = capital();
-      const [shares, value, total, assets, bal] = await Promise.all([
+      const [shares, value, total, assets, bal, xbal] = await Promise.all([
         c.shares({ lp: wallet.address }).then((x) => BigInt(x.result)),
         c.value_of({ lp: wallet.address }).then((x) => BigInt(x.result)),
         c.total_shares().then((x) => BigInt(x.result)),
         c.total_assets().then((x) => BigInt(x.result)),
         tokenBalance(wallet.address),
+        DEPLOYMENT.cctp?.swap ? tokenBalance(wallet.address, DEPLOYMENT.cctp.usdc) : Promise.resolve(0n),
       ]);
-      return { shares, value, total, assets, bal };
+      return { shares, value, total, assets, bal, xbal };
     },
     8000,
     [wallet.address],
@@ -87,6 +89,8 @@ function Position({ wallet }: { wallet: Wallet }) {
   const d = useAction();
   const w = useAction();
   const topUp = useAction();
+  const x = useAction();
+  const [showXChain, setShowXChain] = useState(false);
   if (!p) return <p className="muted">Loading…</p>;
 
   return (
@@ -97,7 +101,7 @@ function Position({ wallet }: { wallet: Wallet }) {
         <Stat label="Wallet" value={usd(p.bal)} hint="available to deposit" />
       </div>
 
-      {wallet.kind === "demo" && p.bal === 0n && (
+      {wallet.kind !== "extension" && p.bal === 0n && (
         <p>
           <button
             disabled={topUp.busy}
@@ -131,7 +135,7 @@ function Position({ wallet }: { wallet: Wallet }) {
           disabled={d.busy || !dep}
           onClick={() =>
             d.run(async () => {
-              const r = await send(capital(wallet).deposit({ lp: wallet.address, amount: toUnits(dep) }));
+              const r = await send(capital(wallet).deposit({ lp: wallet.address, amount: toUnits(dep) }), wallet);
               setDep("");
               await refresh();
               return r.hash;
@@ -155,7 +159,7 @@ function Position({ wallet }: { wallet: Wallet }) {
             w.run(async () => {
               // Convert the amount to shares at the current price; empty = everything.
               const shares = wd ? (toUnits(wd) * p.total) / p.assets : p.shares;
-              const r = await send(capital(wallet).withdraw({ lp: wallet.address, shares: shares > p.shares ? p.shares : shares }));
+              const r = await send(capital(wallet).withdraw({ lp: wallet.address, shares: shares > p.shares ? p.shares : shares }), wallet);
               setWd("");
               await refresh();
               return r.hash;
@@ -167,6 +171,39 @@ function Position({ wallet }: { wallet: Wallet }) {
       </div>
       {w.error && <p className="error">{w.error}</p>}
       <TxLink hash={w.hash} />
+
+      {DEPLOYMENT.cctp?.swap && (
+        <div style={{ marginTop: 16 }}>
+          <h3>Deposit from another chain</h3>
+          {p.xbal > 0n && (
+            <p>
+              {usd(p.xbal)} arrived from another chain.{" "}
+              <button
+                className="primary"
+                disabled={x.busy}
+                onClick={() =>
+                  x.run(async () => {
+                    const r = await send(
+                      usdcSwap(wallet)!.deposit({ lp: wallet.address, capital: DEPLOYMENT.capital, amount: p.xbal }),
+                      wallet,
+                    );
+                    await refresh();
+                    return r.hash;
+                  }, (e) => explain(e, "swap"))
+                }
+              >
+                {x.busy ? "Depositing…" : `Deposit ${usd(p.xbal)} in the vault`}
+              </button>
+            </p>
+          )}
+          {x.error && <p className="error">{x.error}</p>}
+          <TxLink hash={x.hash} />
+          <button className="link" onClick={() => setShowXChain((v) => !v)}>
+            {showXChain ? "Hide" : "Bring USDC from Base, Ethereum or Arbitrum (testnets) with Circle CCTP"}
+          </button>
+          {showXChain && <CrossChainDeposit wallet={wallet} cta="Send" onArrived={() => void refresh()} />}
+        </div>
+      )}
     </div>
   );
 }

@@ -94,3 +94,6 @@ label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 
 .roles .card { height: 100%; margin: 0; transition: border-color 0.15s; }
 .roles .card:hover { border-color: var(--brand); }
 .steps { padding-left: 20px; } .steps li { margin: 6px 0; }
+.options { display: grid; gap: 12px; margin: 8px 0; }
+.xchain { border: 1px dashed var(--line, #d0d5dd); border-radius: 10px; padding: 12px; margin-top: 10px; }
+.xchain select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #d0d5dd); background: inherit; color: inherit; }

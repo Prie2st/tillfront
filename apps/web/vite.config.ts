@@ -7,6 +7,7 @@ export default defineConfig({
   define: { global: "globalThis" },
   server: {
     port: 5173,
-    proxy: { "/api": "http://localhost:8787" },
+    // API_PORT: where apps/server listens (its PORT), 8787 by default.
+    proxy: { "/api": `http://localhost:${process.env.API_PORT ?? 8787}` },
   },
 });
