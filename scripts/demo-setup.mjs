@@ -107,10 +107,11 @@ if (!(await exists(kp.publicKey()))) {
   if (!r.ok && !(await exists(kp.publicKey()))) fail("Friendbot didn't fund the account. Try again in a minute.");
 }
 
-async function submit(op) {
+/** Signs and submits one operation; contract calls are simulated first (`soroban`). */
+async function submit(op, soroban = false) {
   const source = await server.getAccount(kp.publicKey());
   const tx = new TransactionBuilder(source, { fee: "100000", networkPassphrase: PASSPHRASE }).addOperation(op).setTimeout(60).build();
-  const prepared = op.body().switch().name === "invokeHostFunction" ? await server.prepareTransaction(tx) : tx;
+  const prepared = soroban ? await server.prepareTransaction(tx) : tx;
   prepared.sign(kp);
   const sent = await server.sendTransaction(prepared);
   if (sent.status === "ERROR") throw new Error("Transaction rejected");
@@ -134,7 +135,13 @@ if (bal < 50n * USDC) {
   } else {
     const name = String(await read(deployment.token, "name"));
     const [code, issuer] = name.split(":");
-    if (issuer) {
+    const acct = await server.getAccount(kp.publicKey()).catch(() => null);
+    const hasLine = acct
+      ? (await (await fetch(`https://horizon-testnet.stellar.org/accounts/${kp.publicKey()}`)).json()).balances?.some(
+          (b) => b.asset_code === code && b.asset_issuer === issuer,
+        )
+      : false;
+    if (issuer && !hasLine) {
       log(`Adding a trustline to ${code}…`);
       await submit(Operation.changeTrust({ asset: new Asset(code, issuer) }));
     }
@@ -156,6 +163,7 @@ if (bal < 50n * USDC) {
         me,
         xdr.ScVal.scvVec([req(xlm, 3_000n * USDC, 2), req(deployment.token, 200n * USDC, 4)]),
       ),
+      true,
     );
     bal = await balance();
   }
