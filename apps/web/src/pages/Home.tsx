@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Demo, TillTour } from "./TillTour";
 import "./landing.css";
+import { Features } from "./Features";
 import { usePoll } from "../components/ui";
 import { capital } from "../lib/contracts";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
@@ -36,6 +37,7 @@ function Navigation({ play }: { play: () => void }) {
       <button ref={toggle} className="tf-menu-toggle" aria-label="Menu" aria-controls="tf-menu" aria-expanded={open}
         onClick={() => setOpen(!open)}><span /><span /></button>
       <nav aria-label="Main" id="tf-menu" className={open ? "is-open" : ""} onClick={() => setOpen(false)}>
+        <a href="#features">Features</a>
         <a href="#how">How it works</a>
         <a href="#advances">Cash advances</a>
         <a href="#lenders">For lenders</a>
@@ -159,6 +161,7 @@ export function Home() {
       {paired && <Link className="tf-paired" to={`/terminal/${paired}`}>Staff terminal · Open the register <Arrow /></Link>}
       <Hero play={() => setDemo(true)} />
       {demo && <Demo paused={paused} close={() => setDemo(false)} />}
+      <Features />
       <TillTour paused={paused} />
       <Calculator />
       <Lenders />
