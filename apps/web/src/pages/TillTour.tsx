@@ -35,7 +35,7 @@ function Phone({ step }: { step: number }) {
             <span>Till balance</span>
             <b>$1,508.50</b>
             <svg viewBox="0 0 200 94" className="tf-chart">
-              <path d="M3 87 Q18 82 28 68 T55 65 T95 46 T121 39 T155 27 T197 5" />
+              <path pathLength="1" d="M3 87 Q18 82 28 68 T55 65 T95 46 T121 39 T155 27 T197 5" />
             </svg>
             <div>Ready to use <strong>$508.50</strong></div>
             <div>In Blend <strong>$1,000</strong></div>
@@ -66,7 +66,7 @@ export function TillTour({ paused }: { paused: boolean }) {
   useEffect(() => {
     const root = tour.current!;
     if (paused) return;
-    // Move the phone into its column as the stage enters, then pin it for the three scenes.
+    // Ease the stage into view, then pin it for the three scenes.
     let frame = 0;
     function render() {
       frame = 0;

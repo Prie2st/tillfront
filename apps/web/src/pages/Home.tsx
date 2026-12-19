@@ -22,72 +22,110 @@ function Brand() {
   return <a href="#home" className="tf-brand"><img src="/mark.svg" alt="" />Tillfront</a>;
 }
 
-function Navigation() {
+function Navigation({ play }: { play: () => void }) {
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   return (
-    <header className="tf-header" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}
-      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+    <header className="tf-header" onKeyDown={e => {
+      if (open && e.key === "Escape") {
+        setOpen(false);
+        toggle.current?.focus();
+      }
+    }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <Brand />
+      <button ref={toggle} className="tf-menu-toggle" aria-label="Menu" aria-controls="tf-menu" aria-expanded={open}
+        onClick={() => setOpen(!open)}><span /><span /></button>
       <nav aria-label="Main" id="tf-menu" className={open ? "is-open" : ""} onClick={() => setOpen(false)}>
         <a href="#how">How it works</a>
         <a href="#advances">Cash advances</a>
+        <a href="#lenders">For lenders</a>
         <a href="#faq">FAQ</a>
-        <Link to="/lend">For lenders <Arrow diagonal /></Link>
       </nav>
+      <button className="tf-button tf-light" onClick={play}>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 2.5Q3 .4 5 1.6L14 7Q15.6 8 14 9L5 14.4Q3 15.6 3 13.5Z" /></svg>
+        Watch demo
+      </button>
       <Link to="/merchant" className="tf-button">Open app <Arrow diagonal /></Link>
-      <button className="tf-menu-toggle" aria-label="Menu" aria-controls="tf-menu" aria-expanded={open}
-        onClick={() => setOpen(!open)}><span /><span /></button>
     </header>
   );
 }
 
-function Hero({ paused, toggle, play }: { paused: boolean; toggle: () => void; play: () => void }) {
-  const hero = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const el = hero.current!;
-    if (paused) return;
-    const pointer = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      el.style.setProperty("--x", String(event.clientX / el.clientWidth - 0.5));
-      el.style.setProperty("--y", String(event.clientY / el.clientHeight - 0.5));
-    };
-    const scroll = () => el.style.setProperty("--travel", String(Math.min(1, scrollY / el.clientHeight)));
-    scroll();
-    el.addEventListener("pointermove", pointer);
-    window.addEventListener("scroll", scroll, { passive: true });
-    return () => {
-      el.removeEventListener("pointermove", pointer);
-      window.removeEventListener("scroll", scroll);
-    };
-  }, [paused]);
-
+function PaymentNetwork() {
   return (
-    <section className="tf-hero" ref={hero}>
-      <Navigation />
-      <div className="tf-art" aria-hidden="true">
-        {["cup", "coin", "pastry", "slip"].map(item =>
-          <div key={item} className={`tf-object tf-${item}`}><div><i /></div></div>)}
+    <div className="tf-network">
+      <span>Powered by</span>
+      <div>
+        <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.7">
+          <path d="M5.3 18.6A11 11 0 0 1 23.8 8.1M26.7 13.4A11 11 0 0 1 8.2 23.9M1.5 20.6 30.5 5.9M1.5 26.1 30.5 11.4" />
+        </svg>
+        Stellar
       </div>
-      <div className="tf-intro">
-        <div className="tf-network"><span className="tf-dot" />Live on Stellar testnet</div>
-        <h1><span>Turn every sale</span><span>into <em>growth.</em></span></h1>
-        <p>Accept payments on your phone, earn on idle cash, and unlock funding from your sales.</p>
-        <div className="tf-actions">
-          <Link to="/merchant" className="tf-button">Open your till <Arrow /></Link>
-          <button className="tf-button tf-light" onClick={play}>
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 2.5Q3 .4 5 1.6L14 7Q15.6 8 14 9L5 14.4Q3 15.6 3 13.5Z" /></svg>
-            Watch demo
-          </button>
+      <div>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="16" fill="#2775ca" />
+          <path d="M12 6a10.8 10.8 0 0 0 0 20M20 6a10.8 10.8 0 0 1 0 20M19.7 12.6c-.9-3.4-7.4-3.3-7.4.4 0 4.1 7.5 1.7 7.5 6 0 3.8-6.9 3.9-7.8.1M16 8.7v1.6M16 21.7v1.6" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        USDC
+      </div>
+    </div>
+  );
+}
+
+function MerchantPreview() {
+  return (
+    <div className="tf-photo" role="img" aria-label="A merchant holding a phone with an example Tillfront balance and recent sales">
+      <div className="tf-photo-scene">
+        <img src="/landing/checkout.webp" alt="" fetchPriority="high" />
+        <div className="tf-display" aria-hidden="true">
+          <div className="tf-status">
+            9:41
+            <svg viewBox="0 0 64 14" fill="currentColor">
+              <path d="M1 9h3v4H1zm5-3h3v7H6zm5-3h3v10h-3zm5-2h3v12h-3zM23 5q8-8 16 0l-2 2q-6-6-12 0zm3 3q5-5 10 0l-2 2q-3-3-6 0zm3 3q2-2 4 0l-2 2z"/>
+              <rect x="43" y="2" width="19" height="10" rx="2" fill="none" stroke="currentColor"/>
+              <rect x="45" y="4" width="15" height="6" rx="1"/>
+            </svg>
+          </div>
+          <div className="tf-shop"><img src="/mark.svg" alt="" />Tillfront<span>JD</span></div>
+          <div className="tf-balance">
+            <span>Till balance</span>
+            <strong>$12,480.50</strong>
+            <svg viewBox="0 0 300 76" fill="none">
+              <path d="M0 65L18 57 28 62 46 50 60 54 73 38 89 42 98 36 114 48 132 42 145 31 161 34 177 18 198 30 210 28 224 37 240 24 251 28 271 13 280 17 300 5" pathLength="1" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+            </svg>
+            <div><span>Last 7 days</span><b><Arrow diagonal /> 12.8%</b></div>
+          </div>
+          <div className="tf-new-sale">+ &nbsp; New sale</div>
+          <strong>Recent payments</strong>
+          {["8.50", "24.00", "12.75"].map((amount, i) => (
+            <div className="tf-payment" key={amount}>
+              <span><Arrow diagonal /></span> Sale #{318 - i} <b>+${amount}</b>
+            </div>
+          ))}
         </div>
       </div>
-      <a href="#how" className="tf-scroll">Scroll to explore <Arrow /></a>
-      <button className="tf-motion" onClick={toggle} aria-label={paused ? "Enable motion" : "Pause motion"}
-        title={paused ? "Enable motion" : "Pause motion"}>
-        <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
-          <path d={paused ? "M3 1L15 8 3 15Z" : "M3 2h3v12H3zm7 0h3v12h-3z"} />
-        </svg>
-      </button>
-    </section>
+    </div>
+  );
+}
+
+function Hero({ play }: { play: () => void }) {
+  return (
+    <>
+      <section className="tf-hero">
+        <Navigation play={play} />
+        <div className="tf-intro">
+          <div>
+            <h1>Get paid faster and<br />put your cash to work.</h1>
+            <p>Turn your phone into a point of sale. Accept digital dollars, earn on your balance, and get cash advances based on your sales.</p>
+            <div className="tf-actions">
+              <Link to="/merchant" className="tf-button">Open your till <Arrow /></Link>
+              <span><span className="tf-dot" /> Stellar testnet</span>
+            </div>
+          </div>
+          <PaymentNetwork />
+        </div>
+      </section>
+      <MerchantPreview />
+    </>
   );
 }
 
@@ -112,28 +150,29 @@ export function Home() {
     return () => {
       media.removeEventListener("change", update);
       observer.disconnect();
+      if (!root.current) window.scrollTo({ top: 0, behavior: "instant" });
     };
   }, []);
 
   return (
     <div className="landing" ref={root} id="home" data-paused={paused}>
       {paired && <Link className="tf-paired" to={`/terminal/${paired}`}>Staff terminal · Open the register <Arrow /></Link>}
-      <Hero paused={paused} toggle={() => setPaused(!paused)} play={() => setDemo(true)} />
+      <Hero play={() => setDemo(true)} />
       {demo && <Demo paused={paused} close={() => setDemo(false)} />}
-      <h2 className="tf-lead" data-reveal="">One phone. One till.<br /><em>From checkout to cash flow.</em></h2>
       <TillTour paused={paused} />
       <Calculator />
       <Lenders />
       <Faq />
       <footer className="tf-footer">
-        <div data-reveal="">
-          <h2>Ready for your <em>first sale?</em></h2>
+        <div className="tf-final" data-reveal="">
+          <h2>Ready for your first sale?</h2>
           <Link to="/merchant" className="tf-button">Open your till <Arrow /></Link>
         </div>
         <div className="tf-width">
           <Brand />
           <a href="https://github.com/Prie2st/tillfront">GitHub <Arrow diagonal /></a>
           <a href="https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail">Stellar Hacks <Arrow diagonal /></a>
+          <button onClick={() => setPaused(!paused)}>{paused ? "Enable motion" : "Pause motion"}</button>
           <small>Testnet only · Apache-2.0 · Built with AI assistance</small>
         </div>
       </footer>
@@ -169,8 +208,13 @@ function LiveStrip() {
   );
   const cfg = DEPLOYMENT.capitalConfig;
   const items = [
-    { label: "In the lender vault", value: data ? usd(data.assets) : error ? "—" : "…" },
-    { label: "Lent to merchants now", value: data ? usd(data.receivable) : error ? "—" : "…" },
+    ...(error && !data ? [
+      { label: "Advance limit", value: usd(BigInt(cfg.max_advance)) },
+      { label: "Repaid per sale", value: `${cfg.repay_bps / 100}%` },
+    ] : [
+      { label: "In the lender vault", value: data ? usd(data.assets) : "…" },
+      { label: "Lent to merchants now", value: data ? usd(data.receivable) : "…" },
+    ]),
     ...(data?.tills != null ? [{ label: "Merchant tills", value: String(data.tills) }] : []),
     ...(data?.sales != null ? [{ label: "Sales through tills", value: usd(data.sales) }] : []),
     { label: "Advance fee", value: `${cfg.fee_bps / 100}% flat` },
@@ -178,10 +222,10 @@ function LiveStrip() {
   return (
     <section className="lp-live">
       <div>
-        <div className="lp-live-head">
-          <span className="tf-dot" /> {error ? "Live figures unavailable" : "Stellar testnet"} ·{" "}
+        <div className="lp-live-head" data-offline={!!error}>
+          <span className="tf-dot" /> {error ? "Live data unavailable" : "Stellar testnet"} ·{" "}
           <a href={EXPLORER_CONTRACT + DEPLOYMENT.capital} target="_blank" rel="noreferrer">
-            see the vault ↗
+            View contract <Arrow diagonal />
           </a>
         </div>
         <div className="lp-live-grid">
@@ -258,11 +302,11 @@ function Calculator() {
 function Lenders() {
   const cfg = DEPLOYMENT.capitalConfig;
   return (
-    <section className="tf-lenders" data-reveal="">
+    <section className="tf-lenders" id="lenders" data-reveal="">
       <div className="tf-width">
         <div>
           <div className="tf-label">For lenders</div>
-          <h2>Fund a shop’s <em>next step.</em></h2>
+          <h2>Fund a shop’s next step.</h2>
           <p>Deposit test USDC into a shared vault that funds merchant advances. The vault earns a {cfg.fee_bps / 100}% flat fee per advance and receives {cfg.repay_bps / 100}% of each sale until repayment.</p>
           <p>Withdrawals depend on available cash. Unpaid advances can cause losses.</p>
           <Link to="/lend" className="tf-button">Explore the vault <Arrow /></Link>
@@ -284,7 +328,7 @@ function Faq() {
   ];
   return (
     <section className="tf-faq tf-width" id="faq" data-reveal="">
-      <h2>Common <em>questions.</em></h2>
+      <h2>Frequently asked<br />questions</h2>
       <div>{questions.map(([q, a]) => (
         <details key={q}>
           <summary>{q}</summary>
