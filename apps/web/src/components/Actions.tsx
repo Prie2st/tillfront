@@ -1,0 +1,135 @@
+import { useState, type ReactNode } from "react";
+import { Amount, Dialog, Icon } from "./Workspace";
+import { TxLink, useAction } from "./ui";
+import { explain } from "../lib/contracts";
+import { toUnits, fromUnits } from "../lib/money";
+
+export function exact(units: bigint) {
+  return "$" + fromUnits(units, 2, 7);
+}
+
+export function Line({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="line">
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <b>{children}</b>
+    </div>
+  );
+}
+
+export function MoneyDialog({
+  title,
+  close,
+  max,
+  action,
+  summary,
+  submit,
+  zero = false,
+  domain,
+  initial = "",
+}: {
+  title: string;
+  close: () => void;
+  max?: bigint;
+  action: string;
+  summary: (amount: bigint) => ReactNode;
+  submit: (amount: bigint) => Promise<{ hash?: string }>;
+  zero?: boolean;
+  domain: "till" | "capital" | "swap";
+  initial?: string;
+}) {
+  const [amount, set] = useState(initial);
+  const [done, setDone] = useState(false);
+  const tx = useAction();
+  let value = 0n,
+    issue = "";
+  try {
+    value = toUnits(amount);
+    if (value === 0n && !zero) issue = "Enter an amount above zero.";
+    if (max !== undefined && value > max) issue = "Enter an amount within the available balance.";
+  } catch {
+    issue = "Enter a valid amount with up to 7 decimal places.";
+  }
+  return (
+    <Dialog title={title} busy={tx.busy} close={close}>
+      {done ? (
+        <div className="center stack" role="status">
+          <span className="success">
+            <Icon name="check" />
+          </span>
+          <h2>Confirmed</h2>
+          <div className="number">{exact(value)}</div>
+          <TxLink hash={tx.hash} />
+          <button className="primary big" onClick={close}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <div className="stack">
+          <Amount label="Amount" value={amount} set={set} max={max} disabled={tx.busy} />
+          {amount && issue && (
+            <p className="error" role="alert">
+              {issue}
+            </p>
+          )}
+          {summary(issue ? 0n : value)}
+          {tx.error && (
+            <p className="error" role="alert">
+              {tx.error}
+            </p>
+          )}
+          <button
+            className="primary big"
+            disabled={tx.busy || !!issue}
+            onClick={() =>
+              tx.run(
+                async () => {
+                  const res = await submit(value);
+                  setDone(true);
+                  return res.hash;
+                },
+                (e) => explain(e, domain),
+              )
+            }
+          >
+            {tx.busy ? "Confirming…" : action + (!issue ? " " + exact(value) : "")}
+          </button>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+export function Faucet({ address, refresh }: { address: string; refresh: () => Promise<void> }) {
+  const tx = useAction();
+  return (
+    <div className="stack">
+      <button
+        disabled={tx.busy}
+        onClick={() =>
+          tx.run(async () => {
+            const r = await fetch("/api/faucet", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ address }),
+            });
+            const j = await r.json();
+            if (!r.ok) throw new Error(j.error ?? "Faucet unavailable");
+            await refresh();
+            return j.hash;
+          }, explain)
+        }
+      >
+        {tx.busy ? "Getting test USDC…" : "Get 25 test USDC"}
+      </button>
+      {tx.error && (
+        <p role="alert" className="error">
+          {tx.error}
+        </p>
+      )}
+      <TxLink hash={tx.hash} />
+    </div>
+  );
+}

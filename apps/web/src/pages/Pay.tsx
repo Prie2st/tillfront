@@ -1,3 +1,5 @@
+import { Dialog, Icon, LoadState } from "../components/Workspace";
+import { Faucet, Line, exact } from "../components/Actions";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -7,7 +9,7 @@ import { CrossChainDeposit } from "../components/CrossChain";
 import { explain, send, till, usdcSwap } from "../lib/contracts";
 import { DEPLOYMENT } from "../lib/config";
 import { tokenBalance } from "../lib/chain";
-import { toUnits, usd } from "../lib/money";
+import { toUnits } from "../lib/money";
 import type { Wallet } from "../lib/wallet";
 import { Local } from "../components/Local";
 import { isCurrency, type Currency } from "../lib/fx";
@@ -29,7 +31,7 @@ export function Pay() {
   }
   if (!valid || !/^\d+$/.test(order) || !amount || amount <= 0n) {
     return (
-      <div className="card">
+      <div className="welcome center">
         <h1>Payment link not valid</h1>
         <p className="muted">Ask the merchant to show the QR code again.</p>
       </div>
@@ -37,20 +39,38 @@ export function Pay() {
   }
 
   return (
-    <div className="till">
-      <div className="card" style={{ textAlign: "center" }}>
+    <div className="till checkout">
+      <div className="balance">
         <p className="muted small">
-          Pay {info?.name ? <b>{info.name}</b> : <>merchant till {tillId.slice(0, 4)}…{tillId.slice(-4)}</>}
+          Pay{" "}
+          {info?.name ? (
+            <b>{info.name}</b>
+          ) : (
+            <>
+              merchant till {tillId.slice(0, 4)}…{tillId.slice(-4)}
+            </>
+          )}
         </p>
-        <div className="display">{usd(amount)}</div>
+        <strong>{exact(amount)}</strong>
         <p className="muted small">
           <Local units={amount} cur={cur} prefix="≈ " />
           {cur && " · "}USDC on Stellar testnet · order {order}
         </p>
       </div>
       <WalletGate role="customer">
-        {(w) => (
-          <PayWith wallet={w} tillId={tillId} order={BigInt(order)} amount={amount} cur={cur} tips={(info?.version ?? 1) >= 2} />
+        {(w, account) => (
+          <>
+            <PayWith
+              shop={info?.name}
+              wallet={w}
+              tillId={tillId}
+              order={BigInt(order)}
+              amount={amount}
+              cur={cur}
+              tips={(info?.version ?? 1) >= 2}
+            />
+            {account}
+          </>
         )}
       </WalletGate>
     </div>
@@ -60,6 +80,7 @@ export function Pay() {
 const TIP_CHOICES = [0, 10, 15, 20];
 
 function PayWith({
+  shop,
   wallet,
   tillId,
   order,
@@ -67,6 +88,7 @@ function PayWith({
   cur,
   tips,
 }: {
+  shop?: string | null;
   wallet: Wallet;
   tillId: string;
   order: bigint;
@@ -75,7 +97,7 @@ function PayWith({
   tips: boolean;
 }) {
   const cctpUsdc = DEPLOYMENT.cctp?.usdc;
-  const { data, refresh } = usePoll(
+  const { data, error, refresh } = usePoll(
     async () => {
       const [bal, xbal, existing] = await Promise.all([
         tokenBalance(wallet.address),
@@ -88,29 +110,36 @@ function PayWith({
     [wallet.address, tillId, order],
   );
   const pay = useAction();
-  const topUp = useAction();
-  const [paidHash, setPaidHash] = useState<string>();
+  const [busy, lock] = useState(false);
+  const [paid, setPaid] = useState<{ hash?: string; amount: bigint; tip: bigint }>();
   const [showXChain, setShowXChain] = useState(false);
   const [tipPct, setTipPct] = useState(0);
   const [customTip, setCustomTip] = useState("");
 
-  if (!data) return <p className="muted">Loading…</p>;
-
-  const receipt = `/receipt/${tillId}/${order}${cur ? `?cur=${cur}` : ""}`;
-  if (data.existing) {
-    const mine = data.existing.payer === wallet.address;
+  if (!data) return <LoadState label="payment" error={error} retry={refresh} />;
+  const receipt = "/receipt/" + tillId + "/" + order + (cur ? "?cur=" + cur : "");
+  const payment = data.existing ?? paid;
+  if (payment) {
+    const mine = !!paid || data.existing?.payer === wallet.address;
     return (
-      <div className="card" style={{ textAlign: "center" }}>
-        <p className="paid">{mine ? "Paid ✓" : "This order is already paid"}</p>
-        {mine && <p className="muted">Thank you! You can close this page.</p>}
+      <div className="center stack confirmed" role="status">
+        <span className="success">
+          <Icon name="check" />
+        </span>
+        <h1>{mine ? "Payment complete" : "Already paid"}</h1>
+        <div className="number">{exact(payment.amount + payment.tip)}</div>
         <p>
-          <Link to={receipt}>View receipt</Link>
+          Paid to {shop || "the merchant"}
+          {payment.tip > 0n ? " including a " + exact(payment.tip) + " tip" : ""}.
         </p>
-        <TxLink hash={paidHash} />
+        <Link className="primary pill" to={receipt}>
+          View receipt <Icon name="receipt" />
+        </Link>
+        <TxLink hash={paid?.hash} />
       </div>
     );
   }
-
+  let invalid = false;
   let tip = 0n;
   if (tips) {
     if (tipPct > 0) tip = (amount * BigInt(tipPct)) / 100n;
@@ -118,7 +147,7 @@ function PayWith({
       try {
         tip = toUnits(customTip);
       } catch {
-        tip = 0n;
+        invalid = true;
       }
     }
   }
@@ -139,33 +168,35 @@ function PayWith({
       : tip > 0n
         ? await send(till(tillId, wallet).pay_tip({ ...base, tip }), wallet)
         : await send(till(tillId, wallet).pay(base), wallet);
-    setPaidHash(r.hash);
+    setPaid({ hash: r.hash, amount, tip });
     await refresh();
     return r.hash;
   }
 
   return (
-    <div className="card">
+    <div className="stack">
       {tips && (
         <div className="tips">
-          <span className="muted small">Add a tip</span>
-          <div className="row">
+          <h2>Add a tip</h2>
+          <div className="tip-options">
             {TIP_CHOICES.map((p) => (
               <button
+                disabled={pay.busy}
                 key={p}
-                className={tipPct === p && !customTip ? "chip on" : "chip"}
+                aria-pressed={!customTip && tipPct === p}
                 onClick={() => {
                   setTipPct(p);
                   setCustomTip("");
                 }}
               >
-                {p === 0 ? "No tip" : `${p}%`}
+                {p ? p + "%" : "No tip"}
               </button>
             ))}
             <input
-              className="chip-input"
+              aria-label="Custom tip in USDC"
+              disabled={pay.busy}
               inputMode="decimal"
-              placeholder="Other $"
+              placeholder="Other"
               value={customTip}
               onChange={(e) => {
                 setCustomTip(e.target.value);
@@ -173,71 +204,54 @@ function PayWith({
               }}
             />
           </div>
+          {invalid && <small className="error">Enter a valid tip.</small>}
         </div>
       )}
-      <p className="muted">
-        Your balance: {usd(data.bal)}
-        {data.xbal > 0n && <> · {usd(data.xbal)} arrived from another chain</>}
-      </p>
+      <div>
+        <Line label="Wallet balance">{exact(data.bal)}</Line>
+        {data.xbal > 0n && <Line label="Bridged USDC">{exact(data.xbal)}</Line>}
+        {tip > 0n && <Line label="Tip">{exact(tip)}</Line>}
+        <Line label="Total" hint={<Local units={total} cur={cur} prefix="≈ " />}>
+          {exact(total)}
+        </Line>
+      </div>
       {short && (
-        <div className="options">
+        <>
+          <small>Insufficient USDC. Add test funds to continue.</small>
+          {wallet.kind !== "extension" && <Faucet address={wallet.address} refresh={refresh} />}
           {DEPLOYMENT.cctp && (
-            <div>
-              <button className={showXChain ? "" : "primary"} onClick={() => setShowXChain((v) => !v)}>
-                Pay with USDC from another chain
-              </button>
-              <p className="muted small">Base, Ethereum or Arbitrum (testnets) through Circle CCTP. Lands here in about a minute.</p>
-              {showXChain && (
-                <CrossChainDeposit wallet={wallet} need={total - data.xbal} cta="Send" onArrived={() => void refresh()} />
-              )}
-            </div>
+            <button disabled={invalid} onClick={() => setShowXChain(true)}>
+              Pay from another chain <Icon name="next" />
+            </button>
           )}
-          {wallet.kind !== "extension" ? (
-            <div>
-              <button
-                disabled={topUp.busy}
-                onClick={() =>
-                  topUp.run(async () => {
-                    const r = await fetch("/api/faucet", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ address: wallet.address }),
-                    });
-                    const j = await r.json();
-                    if (!r.ok) throw new Error(j.error ?? "Faucet failed");
-                    await refresh();
-                    return j.hash;
-                  }, explain)
-                }
-              >
-                {topUp.busy ? "Getting test USDC…" : "Get 25 test USDC"}
-              </button>
-              {topUp.error && <p className="error">{topUp.error}</p>}
-            </div>
-          ) : (
-            <p className="error">Not enough USDC in this wallet.</p>
-          )}
-        </div>
+        </>
+      )}
+      {showXChain && (
+        <Dialog title="Transfer USDC" close={() => setShowXChain(false)} busy={busy}>
+          <CrossChainDeposit
+            wallet={wallet}
+            need={total > data.xbal ? total - data.xbal : 0n}
+            onBusy={lock}
+            onArrived={() => void refresh()}
+          />
+        </Dialog>
       )}
       <button
         className="primary big"
-        style={{ marginTop: 12 }}
-        disabled={pay.busy || short}
+        disabled={pay.busy || short || invalid || !!error}
         onClick={() => pay.run(doPay, (e) => explain(e, fromBridged ? "swap" : "till"))}
       >
-        {pay.busy ? "Paying…" : `Pay ${usd(total)}`}
+        {pay.busy ? "Confirming…" : "Pay " + exact(total)}
       </button>
-      <p className="muted small">
-        {tip > 0n && (
-          <>
-            {usd(amount)} + {usd(tip)} tip
-            <Local units={total} cur={cur} prefix=" (≈ " suffix=")" />.{" "}
-          </>
-        )}
-        No card fees{wallet.kind === "passkey" ? ", no network fee (sponsored)" : ""}. The merchant is paid instantly.
-        {fromBridged && " Paid with the USDC that arrived from another chain."}
-      </p>
-      {pay.error && <p className="error">{pay.error}</p>}
+      <small className="center">
+        {fromBridged ? "Using bridged USDC. " : ""}No card fees
+        {wallet.kind === "passkey" ? " · Network fee sponsored" : ""}
+      </small>
+      {(error || pay.error) && (
+        <p role="alert" className="error">
+          {pay.error || error}
+        </p>
+      )}
     </div>
   );
 }

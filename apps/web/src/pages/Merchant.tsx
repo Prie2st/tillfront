@@ -1,11 +1,15 @@
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Register } from "./Sale";
+import { Workspace, Icon, Dialog, LoadState } from "../components/Workspace";
+import { Line, MoneyDialog, exact } from "../components/Actions";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+
 import { WalletGate } from "../components/WalletGate";
-import { Progress, Stat, TxLink, useAction, usePoll } from "../components/ui";
+import { Progress, useAction, usePoll } from "../components/ui";
 import { capital, explain, factory, send, till } from "../lib/contracts";
 import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
-import { fromUnits, toUnits, usd } from "../lib/money";
+import { fromUnits, shortAddr, usd } from "../lib/money";
 import type { Wallet } from "../lib/wallet";
 import { ActivityCard, ShopCard } from "../components/MerchantExtras";
 import { Local } from "../components/Local";
@@ -13,28 +17,34 @@ import { savedCurrency } from "../lib/fx";
 
 export function Merchant() {
   return (
-    <>
-      <h1>Your till</h1>
-      <WalletGate role="merchant">{(w) => <MerchantHome wallet={w} />}</WalletGate>
-    </>
+    <WalletGate role="merchant">
+      {(w, account) => (
+        <Workspace account={account}>
+          <MerchantHome wallet={w} />
+        </Workspace>
+      )}
+    </WalletGate>
   );
 }
-
 function MerchantHome({ wallet }: { wallet: Wallet }) {
-  const { data: tillId, refresh } = usePoll(
-    async () => (await (await factory().till_of({ merchant: wallet.address })).result) ?? null,
+  const { data, error, refresh } = usePoll(
+    async () => ({ id: (await factory().till_of({ merchant: wallet.address })).result }),
     15000,
     [wallet.address],
   );
   const open = useAction();
-
-  if (tillId === null) {
+  if (!data) return <LoadState label="your till" error={error} retry={refresh} />;
+  if (!data.id)
     return (
-      <div className="card">
-        <h2>Open your till</h2>
-        <p className="muted">One transaction creates your own till contract. It's yours: only you can withdraw from it.</p>
+      <div className="welcome center stack">
+        <img src="/till-wallet.svg" width="150" alt="" />
+        <h1>Create your till</h1>
+        <p>
+          Your wallet is connected. Approve one Stellar testnet transaction to open a till that only you can
+          withdraw from.
+        </p>
         <button
-          className="primary"
+          className="primary big"
           disabled={open.busy}
           onClick={() =>
             open.run(async () => {
@@ -44,16 +54,17 @@ function MerchantHome({ wallet }: { wallet: Wallet }) {
             }, explain)
           }
         >
-          {open.busy ? "Opening…" : "Open my till"}
+          {open.busy ? "Opening…" : "Open my till"} <Icon name="arrow" />
         </button>
-        {open.error && <p className="error">{open.error}</p>}
+        {open.error && (
+          <p className="error" role="alert">
+            {open.error}
+          </p>
+        )}
       </div>
     );
-  }
-  if (!tillId) return <p className="muted">Loading…</p>;
-  return <Dashboard wallet={wallet} tillId={tillId} />;
+  return <Dashboard wallet={wallet} tillId={data.id} />;
 }
-
 interface Snapshot {
   balance: bigint;
   idle: bigint;
@@ -69,7 +80,11 @@ interface Snapshot {
 
 function Dashboard({ wallet, tillId }: { wallet: Wallet; tillId: string }) {
   const cfg = DEPLOYMENT.capitalConfig;
-  const { data: s, refresh } = usePoll<Snapshot>(
+  const {
+    data: s,
+    error,
+    refresh,
+  } = usePoll<Snapshot>(
     async () => {
       const t = till(tillId);
       const c = capital();
@@ -103,192 +118,262 @@ function Dashboard({ wallet, tillId }: { wallet: Wallet; tillId: string }) {
     [tillId],
   );
 
+  const [q] = useSearchParams();
+  const { pathname } = useLocation();
+  const nav = useNavigate();
+  const view = q.get("view");
+  const sale = pathname.replace(/\/$/, "") === "/merchant/sale";
+  const [modal, show] = useState<"withdraw" | "yield" | null>(null);
+  const [tab, setTab] = useState("Overview");
+  const close = () => show(null);
+  const props = { wallet, tillId, onChange: refresh };
+  if (view === "activity" && !sale) return <ActivityCard {...props} />;
+  if (view === "shop" && !sale) return <ShopCard {...props} />;
+  if (view === "advance" && !sale)
+    return s ? <AdvanceCard {...props} s={s} /> : <LoadState label="advances" error={error} retry={refresh} />;
   return (
     <>
-      <div className="card">
-        <div className="spread">
-          <h2>Balance</h2>
-          <Link to="/merchant/sale">
-            <button className="primary">New sale</button>
-          </Link>
-        </div>
-        {s ? (
-          <div className="grid">
-            <Stat
-              label="In your till"
-              value={usd(s.balance)}
-              hint={`${usd(s.idle)} ready · ${usd(s.invested)} earning`}
-            />
-            <Stat
-              label={`Sales, last ${cfg.window_periods} periods`}
-              value={usd(s.sales)}
-              hint={`${s.activePeriods} of ${cfg.window_periods} periods with sales`}
-            />
-            <Stat label="Your wallet" value={usd(s.wallet)} hint="after withdrawals" />
-          </div>
-        ) : (
-          <p className="muted">Loading…</p>
-        )}
-        <p className="muted small">
-          Till contract{" "}
-          <a href={EXPLORER_CONTRACT + tillId} target="_blank" rel="noreferrer">
-            <code>{tillId.slice(0, 6)}…{tillId.slice(-6)}</code> ↗
-          </a>
-        </p>
+      <div className="spread">
+        <h1>My till</h1>
+        <a className="address" href={EXPLORER_CONTRACT + tillId} target="_blank" rel="noreferrer">
+          {shortAddr(tillId)} <Icon name="up" />
+        </a>
       </div>
-
-      {s && savedCurrency(tillId) && (
-        <p className="muted small" style={{ marginTop: -6 }}>
-          Till balance <Local units={s.balance} cur={savedCurrency(tillId)} prefix="≈ " />
-        </p>
+      {s ? (
+        <>
+          <div className="balance">
+            <span>Till balance</span>
+            <strong>{usd(s.balance)}</strong>
+            <small>
+              USDC <Local units={s.balance} cur={savedCurrency(tillId)} prefix="≈ " />
+            </small>
+          </div>
+          <div className="actions">
+            <Link to="/merchant/sale" className="primary pill">
+              <Icon name="plus" />
+              New sale
+            </Link>
+            <button onClick={() => show("withdraw")} disabled={s.balance === 0n}>
+              <Icon name="up" />
+              Withdraw
+            </button>
+          </div>
+          {error && (
+            <p className="error" role="alert">
+              Refresh failed. Showing the last known balance.
+            </p>
+          )}
+          <div className="tabs">
+            {["Overview", "Activity", "Yield"].map((t) => (
+              <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="reveal" key={tab}>
+            {tab === "Overview" ? (
+              <>
+                <Line label="Ready to spend" hint="Held in your till">
+                  {usd(s.idle)}
+                </Line>
+                <Line
+                  label="Earning in Blend"
+                  hint={
+                    <button className="link" onClick={() => show("yield")}>
+                      Manage yield
+                    </button>
+                  }
+                >
+                  {usd(s.invested)}
+                </Line>
+                <Line
+                  label="Recent sales"
+                  hint={s.activePeriods + " of " + cfg.window_periods + " periods with sales"}
+                >
+                  {usd(s.sales)}
+                </Line>
+                <Line label="Wallet balance" hint={shortAddr(wallet.address)}>
+                  {usd(s.wallet)}
+                </Line>
+              </>
+            ) : tab === "Yield" ? (
+              <>
+                <Line label="Earning in Blend">{usd(s.invested)}</Line>
+                <Line label="Keep ready">{exact(s.keepIdle)}</Line>
+                <p>Funds above your reserve can earn yield in Blend. Withdrawals pull funds back automatically.</p>
+                <button onClick={() => show("yield")}>Manage yield</button>
+              </>
+            ) : (
+              <ActivityCard {...props} compact />
+            )}
+          </div>
+          {modal === "withdraw" && (
+            <MoneyDialog
+              title="Withdraw"
+              close={close}
+              max={s.balance}
+              domain="till"
+              action="Withdraw"
+              summary={() => <Line label="To your wallet">{shortAddr(wallet.address)}</Line>}
+              submit={async (amount) => {
+                const r = await send(till(tillId, wallet).withdraw({ to: wallet.address, amount }), wallet);
+                void refresh();
+                return r;
+              }}
+            />
+          )}
+          {modal === "yield" && (
+            <MoneyDialog
+              title="Manage yield"
+              close={close}
+              action="Keep ready"
+              zero
+              domain="till"
+              initial={fromUnits(s.keepIdle, 2, 7).replaceAll(",", "")}
+              summary={(value) => (
+                <>
+                  <p>
+                    Set the amount to keep ready. The rest goes into Blend. Saving and rebalancing require two
+                    approvals.
+                  </p>
+                  <Line label="Target in Blend">{exact(s.balance > value ? s.balance - value : 0n)}</Line>
+                </>
+              )}
+              submit={async (keep_idle) => {
+                const r = await send(till(tillId, wallet).set_keep_idle({ keep_idle }), wallet);
+                try {
+                  await send(till(tillId, wallet).rebalance(), wallet);
+                } catch {
+                  throw new Error("Reserve saved. The rebalance failed. The keeper can rebalance it later.");
+                } finally {
+                  void refresh();
+                }
+                return r;
+              }}
+            />
+          )}
+        </>
+      ) : (
+        <LoadState label="your balance" error={error} retry={refresh} />
       )}
-      <ActivityCard wallet={wallet} tillId={tillId} onChange={refresh} />
-      {s && <AdvanceCard wallet={wallet} tillId={tillId} s={s} onChange={refresh} />}
-      {s && <MoneyCard wallet={wallet} tillId={tillId} s={s} onChange={refresh} />}
-      <ShopCard wallet={wallet} tillId={tillId} />
+      {sale && (
+        <Dialog
+          title="New sale"
+          close={() => {
+            nav("/merchant", { replace: true });
+            void refresh();
+          }}
+        >
+          <Register tillId={tillId} />
+        </Dialog>
+      )}
     </>
   );
 }
 
-function AdvanceCard({ wallet, tillId, s, onChange }: { wallet: Wallet; tillId: string; s: Snapshot; onChange: () => void }) {
+function AdvanceCard({
+  wallet,
+  tillId,
+  s,
+  onChange,
+}: {
+  wallet: Wallet;
+  tillId: string;
+  s: Snapshot;
+  onChange: () => void;
+}) {
+  const [modal, show] = useState<"take" | "repay" | null>(null);
   const cfg = DEPLOYMENT.capitalConfig;
-  const [amount, setAmount] = useState("");
-  const take = useAction();
-
-  if (s.advance) {
-    const total = s.advance.principal + s.advance.fee;
-    return (
-      <div className="card">
-        <h2>Cash advance</h2>
-        <div className="spread">
-          <span>
-            Repaid <b>{usd(s.advance.repaid)}</b> of {usd(total)}
-          </span>
-          <span className="muted small">{usd(s.owed)} to go</span>
-        </div>
-        <Progress value={s.advance.repaid} max={total} />
-        <p className="muted small">
-          {usd(s.advance.principal)} advance + {usd(s.advance.fee)} flat fee. {cfg.repay_bps / 100}% of every sale goes to
-          repayment automatically. Nothing else to do.
-        </p>
-        <TxLink hash={take.hash} label="View advance transaction" />
-      </div>
-    );
-  }
-
-  const eligible = s.limit > 0n;
+  const a = s.advance;
   return (
-    <div className="card">
-      <h2>Cash advance</h2>
-      {eligible ? (
+    <>
+      <h1>Cash advances</h1>
+      <div className="balance">
+        <span>{a ? "Left to repay" : "Available advance"}</span>
+        <strong>{exact(a ? s.owed : s.limit)}</strong>
+        <small>{a ? "Automatic repayments" : "Based on recent sales"}</small>
+      </div>
+      {a ? (
         <>
-          <p>
-            You can draw up to <b>{usd(s.limit)}</b> based on your recent sales. Flat {cfg.fee_bps / 100}% fee, repaid
-            automatically from {cfg.repay_bps / 100}% of each sale.
-          </p>
-          <div className="row">
-            <div className="field">
-              <label htmlFor="adv">Amount (USDC)</label>
-              <input id="adv" inputMode="decimal" placeholder={fromUnits(s.limit)} value={amount} onChange={(e) => setAmount(e.target.value)} />
-            </div>
-            <button
-              className="primary"
-              disabled={take.busy}
-              onClick={() =>
-                take.run(async () => {
-                  const amt = amount ? toUnits(amount) : s.limit;
-                  const r = await send(capital(wallet).request_advance({ till: tillId, amount: amt }), wallet);
-                  setAmount("");
-                  onChange();
-                  return r.hash;
-                }, (e) => explain(e, "capital"))
-              }
-            >
-              {take.busy ? "Sending…" : `Take ${amount ? "$" + amount : usd(s.limit)}`}
-            </button>
-          </div>
-          {amount && !take.busy && (
-            <p className="muted small">You'd repay {safeTotal(amount, cfg.fee_bps)} in total.</p>
-          )}
+          <button className="primary big" disabled={!s.wallet || !s.owed} onClick={() => show("repay")}>
+            Repay from wallet
+          </button>
+          {!s.wallet && <p>Withdraw USDC from your till to make an extra repayment.</p>}
+          <Line label="Repaid">
+            {exact(a.repaid)} of {exact(a.principal + a.fee)}
+          </Line>
+          <Progress value={a.repaid} max={a.principal + a.fee} />
+          <Line label="Advance">{exact(a.principal)}</Line>
+          <Line label="Flat fee">{exact(a.fee)}</Line>
         </>
       ) : (
-        <p className="muted">
-          Not available yet. You need sales in at least {cfg.min_active_periods} of the last {cfg.window_periods} periods (you
-          have {s.activePeriods}). Keep selling through your till and an offer will appear here.
-        </p>
+        <>
+          {s.limit > 0n ? (
+            <button className="primary big" onClick={() => show("take")}>
+              Take an advance
+            </button>
+          ) : (
+            <p className="notice">
+              You need sales in at least {cfg.min_active_periods} of the last {cfg.window_periods} periods to
+              qualify. Each testnet period lasts {DEPLOYMENT.periodSecs / 60} minutes.
+            </p>
+          )}
+          <Line label="Periods with sales">
+            {s.activePeriods} of {cfg.window_periods}
+          </Line>
+          <Line label="Recent sales">{usd(s.sales)}</Line>
+          <Line label="Flat fee">{cfg.fee_bps / 100}%</Line>
+        </>
       )}
-      {take.error && <p className="error">{take.error}</p>}
-      <TxLink hash={take.hash} />
-    </div>
-  );
-}
-
-function safeTotal(amount: string, feeBps: number) {
-  try {
-    const a = toUnits(amount);
-    return usd(a + (a * BigInt(feeBps)) / 10000n);
-  } catch {
-    return "…";
-  }
-}
-
-function MoneyCard({ wallet, tillId, s, onChange }: { wallet: Wallet; tillId: string; s: Snapshot; onChange: () => void }) {
-  const [amount, setAmount] = useState("");
-  const [keep, setKeep] = useState("");
-  const wd = useAction();
-  const kp = useAction();
-  const t = till(tillId, wallet);
-  return (
-    <div className="card">
-      <h2>Withdraw and yield</h2>
-      <div className="row">
-        <div className="field">
-          <label htmlFor="wd">Withdraw to your wallet (USDC)</label>
-          <input id="wd" inputMode="decimal" placeholder={fromUnits(s.balance)} value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </div>
-        <button
-          disabled={wd.busy || s.balance === 0n}
-          onClick={() =>
-            wd.run(async () => {
-              const r = await send(t.withdraw({ to: wallet.address, amount: amount ? toUnits(amount) : s.balance }), wallet);
-              setAmount("");
-              onChange();
-              return r.hash;
-            }, (e) => explain(e, "till"))
-          }
-        >
-          {wd.busy ? "Withdrawing…" : "Withdraw"}
-        </button>
-      </div>
-      {wd.error && <p className="error">{wd.error}</p>}
-      <TxLink hash={wd.hash} />
-
-      <div className="row" style={{ marginTop: 14 }}>
-        <div className="field">
-          <label htmlFor="keep">Keep ready in the till (USDC); the rest earns in Blend</label>
-          <input id="keep" inputMode="decimal" placeholder={fromUnits(s.keepIdle)} value={keep} onChange={(e) => setKeep(e.target.value)} />
-        </div>
-        <button
-          disabled={kp.busy || !keep}
-          onClick={() =>
-            kp.run(async () => {
-              const r = await send(t.set_keep_idle({ keep_idle: toUnits(keep) }), wallet);
-              await send(till(tillId, wallet).rebalance(), wallet);
-              setKeep("");
-              onChange();
-              return r.hash;
-            }, (e) => explain(e, "till"))
-          }
-        >
-          {kp.busy ? "Saving…" : "Save and rebalance"}
-        </button>
-      </div>
-      <p className="muted small">
-        Currently keeping {usd(s.keepIdle)} ready. Idle money above that is moved into the Blend lending pool by the keeper
-        (or right away when you save). Withdrawals pull it back automatically.
-      </p>
-      {kp.error && <p className="error">{kp.error}</p>}
-      <TxLink hash={kp.hash} />
-    </div>
+      <Line label="Automatic repayment">{cfg.repay_bps / 100}% of each sale</Line>
+      <Link className="pill" to="/merchant?view=activity">
+        View activity <Icon name="arrow" />
+      </Link>
+      {modal === "repay" && (
+        <MoneyDialog
+          title="Repay from wallet"
+          close={() => show(null)}
+          action="Repay"
+          domain="capital"
+          max={s.wallet < s.owed ? s.wallet : s.owed}
+          summary={(amount) => (
+            <div>
+              <Line label="From your wallet">{shortAddr(wallet.address)}</Line>
+              <Line label="Left after repayment">{exact(s.owed - amount)}</Line>
+              <p>Automatic repayments continue until the advance is paid off.</p>
+            </div>
+          )}
+          submit={async (amount) => {
+            const r = await send(capital(wallet).repay({ from: wallet.address, till: tillId, amount }), wallet);
+            onChange();
+            return r;
+          }}
+        />
+      )}
+      {modal === "take" && (
+        <MoneyDialog
+          title="Take an advance"
+          close={() => show(null)}
+          domain="capital"
+          max={s.limit}
+          action="Take"
+          summary={(value) => {
+            const fee = (value * BigInt(cfg.fee_bps)) / 10000n;
+            return (
+              <div>
+                <Line label="Flat fee">{exact(fee)}</Line>
+                <Line label="Total repayment">{exact(value + fee)}</Line>
+                <p>{cfg.repay_bps / 100}% of each sale goes toward repayment.</p>
+              </div>
+            );
+          }}
+          submit={async (amount) => {
+            const r = await send(capital(wallet).request_advance({ till: tillId, amount }), wallet);
+            onChange();
+            return r;
+          }}
+        />
+      )}
+    </>
   );
 }
