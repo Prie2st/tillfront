@@ -31,6 +31,7 @@ import {
 } from "@stellar/stellar-sdk";
 import { enqueue, relay, type RelayConfig } from "./relay.js";
 import { Indexer } from "./indexer.js";
+import { faucetSource, FaucetUnavailable, type FaucetDeployment } from "./refill.js";
 
 const env = process.env;
 const onVercel = env.VERCEL === "1";
@@ -38,9 +39,7 @@ const deployment = JSON.parse(
   env.DEPLOYMENT
     ? readFileSync(resolve(env.DEPLOYMENT), "utf8")
     : readFileSync(new URL("../../../deployments/testnet.json", import.meta.url), "utf8"),
-) as {
-  token: string;
-  network: string;
+) as FaucetDeployment & {
   capital: string;
   factory: string;
   tillWasmHash: string;
@@ -53,6 +52,7 @@ if (deployment.network !== "testnet") throw new Error("The faucet only runs on t
 const RPC_URL = env.RPC_URL ?? "https://soroban-testnet.stellar.org";
 const PASSPHRASE = Networks.TESTNET;
 const AMOUNT = BigInt(env.FAUCET_AMOUNT ?? "250000000");
+if (AMOUNT <= 0n) throw new Error("FAUCET_AMOUNT must be positive");
 const COOLDOWN_MS = 10 * 60 * 1000;
 const server = new rpc.Server(RPC_URL);
 const faucet = env.FAUCET_SECRET ? Keypair.fromSecret(env.FAUCET_SECRET) : null;
@@ -84,7 +84,9 @@ const relayHits = new Map<string, number[]>();
 
 async function sendTokens(to: string): Promise<string> {
   if (!faucet) throw new Error("Faucet not configured");
-  const account = await server.getAccount(faucet.publicKey());
+  const account = env.FAUCET_AUTO_REFILL === "0"
+    ? await server.getAccount(faucet.publicKey())
+    : await faucetSource(server, faucet, deployment, AMOUNT);
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
     .addOperation(
       new Contract(deployment.token).call(
@@ -214,6 +216,10 @@ app.post("/api/faucet", async (c) => {
     return c.json({ hash, amount: AMOUNT.toString() });
   } catch (e) {
     lastGrant.delete(address);
+    if (e instanceof FaucetUnavailable) {
+      c.header("Retry-After", "30");
+      return c.json({ error: "Test USDC is temporarily unavailable. Try again shortly." }, 503);
+    }
     const msg = (e as Error).message;
     console.error("faucet error:", msg);
     return c.json(

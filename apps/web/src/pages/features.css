@@ -20,9 +20,7 @@
   overflow: hidden;
   background: var(--tile);
   border-radius: 14px;
-  border: 1px solid var(--edge-line);
   container-type: inline-size;
-  transition: border-color .25s;
 }
 .ft-tile:nth-child(-n+2) { grid-column: span 3; aspect-ratio: 4/3; }
 .ft-tile:focus-within { outline: 3px solid #2492df; outline-offset: 3px; }
@@ -52,7 +50,6 @@
   width: 32px;
   height: 32px;
   background: white;
-  border: 1px solid var(--edge-line);
   border-radius: 7px;
   flex: none;
   transition: background .3s, color .3s;
@@ -76,7 +73,6 @@
   mask-image: radial-gradient(ellipse at 20% 65%, black, transparent 70%);
 }
 @media (hover:hover) {
-  .ft-tile:hover { border-color: #c0bfbc; }
   .ft-tile:hover button i { background: var(--dark); color: white; }
   .ft-tile:hover button svg { transform: translate(1px,-1px) rotate(-45deg); }
   .ft-tile:hover .ft-art { transform: scale(1.035); }

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
+    "test": "node --import tsx --test test/refill.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

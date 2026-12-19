@@ -176,6 +176,12 @@ Needs only **Node.js 22.13+** (no Rust, no Stellar CLI, no wallet). It:
 
 Then open `/merchant` (pick **Try with a demo wallet** or a passkey), open a till, ring up a sale, open the payment page from the QR screen and pay it. `/lend` shows the vault, every merchant and the vault's activity.
 
+### Automatic testnet faucet refills
+
+Before each grant, the API checks the faucet's balance of Blend test USDC. With two grants or less remaining (50 USDC by default), it supplies 3,000 test XLM from the faucet account as collateral and borrows another 200 test USDC from the configured Blend pool. Each batch adds to that account's testnet debt. Below 3,100 test XLM, the API first asks [Friendbot](https://github.com/stellar/friendbot) to top up the same account.
+
+This runs on demand, including on Vercel. Use a dedicated testnet `FAUCET_SECRET` with the Blend USDC trustline. Set `FAUCET_AUTO_REFILL=0` to serve only the existing balance. Refills depend on Friendbot, the pool's available liquidity and its collateral requirements. If a refill fails, the API serves any remaining full grants and tries again on the next request. An empty faucet returns HTTP 503 without applying the ten-minute cooldown.
+
 The rest of this section is for building and deploying the contracts yourself.
 
 ### Prerequisites
