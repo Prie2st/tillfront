@@ -63,7 +63,7 @@ export function Features() {
 
   return (
     <section className="tf-features" id="features" aria-label="Tillfront features">
-      <div className="ft-grid" ref={grid}>
+      <div className="ft-grid tf-width" ref={grid}>
         {features.map(({ name, description, Scene }, index) => (
           <article key={name} className="ft-tile" data-reveal="">
             <h2>

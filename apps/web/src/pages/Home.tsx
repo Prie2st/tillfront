@@ -260,7 +260,6 @@ function Calculator() {
     <section className="lp-section" data-reveal="" id="advances">
       <div className="lp-calc">
         <div>
-          <p className="lp-eyebrow">Cash advances</p>
           <h2>What could your sales unlock?</h2>
           <p>
             Estimate an advance of up to {cfg.limit_bps / 100}% of sales over {cfg.window_periods} weeks, capped at {fmt(max)}.
@@ -308,7 +307,6 @@ function Lenders() {
     <section className="tf-lenders" id="lenders" data-reveal="">
       <div className="tf-width">
         <div>
-          <div className="tf-label">For lenders</div>
           <h2>Fund a shop’s next step.</h2>
           <p>Deposit test USDC into a shared vault that funds merchant advances. The vault earns a {cfg.fee_bps / 100}% flat fee per advance and receives {cfg.repay_bps / 100}% of each sale until repayment.</p>
           <p>Withdrawals depend on available cash. Unpaid advances can cause losses.</p>

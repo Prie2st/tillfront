@@ -9,8 +9,6 @@
 }
 .ft-grid {
   display: grid;
-  width: min(88%, 1120px);
-  margin-inline: auto;
   gap: clamp(12px,1.35vw,22px);
   grid-template-columns: repeat(6,minmax(0,1fr));
 }
@@ -272,14 +270,13 @@ body:has(.ft-detail[open]) { overflow: hidden; }
   .tf-header .tf-brand { font-size: 24px; }
 }
 @media (max-width:1000px) {
-  .ft-grid { width: 90%; }
   .landing .ft-tile button { padding: 15px; gap: 6px; }
   .ft-tile button i { width: 28px; height: 28px; }
   .ft-tile:nth-child(n+3) .ft-window { top: 32%; }
   .ft-currencies { top: 31%; }
 }
 @media (max-width:800px) {
-  .ft-grid { max-width: 560px; display: flex; flex-direction: column; gap: 16px; }
+  .ft-grid { display: flex; flex-direction: column; gap: 16px; }
   .ft-tile { width: 100%; }
   .ft-tile:nth-child(-n+2) { aspect-ratio: 1.2; }
   .ft-tile:nth-child(n+3) { aspect-ratio: 1; }

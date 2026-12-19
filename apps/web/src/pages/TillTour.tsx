@@ -109,7 +109,6 @@ export function TillTour({ paused }: { paused: boolean }) {
     <section className="tf-tour" id="how" ref={tour} aria-label="How Tillfront works">
       <div className="tf-stage tf-width">
         <div className="tf-steps">
-          <h2 className="tf-label">How it works</h2>
           {steps.map(({ title, copy }, index) => (
             <div className="tf-step" key={title}>
               <button aria-expanded={step === index} onClick={() => select(index)}>
