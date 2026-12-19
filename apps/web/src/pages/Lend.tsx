@@ -1,18 +1,34 @@
+import { Workspace, Icon, Dialog, LoadState } from "../components/Workspace";
+import { MoneyDialog, Line, Faucet, exact } from "../components/Actions";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { WalletGate } from "../components/WalletGate";
-import { Stat, TxLink, useAction, usePoll } from "../components/ui";
+import { usePoll } from "../components/ui";
 import { CrossChainDeposit } from "../components/CrossChain";
 import { VaultActivity } from "../components/VaultActivity";
 import { capital, explain, send, usdcSwap } from "../lib/contracts";
 import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
-import { fromUnits, toUnits, usd } from "../lib/money";
+import { fromUnits, shortAddr, usd } from "../lib/money";
 import type { Wallet } from "../lib/wallet";
 
 const SCALE = 1_000_000n; // share price precision
 
 export function Lend() {
-  const { data: v } = usePoll(
+  return (
+    <WalletGate role="lender" guest={(connect) => <Vault connect={connect} />}>
+      {(wallet, account) => <Vault wallet={wallet} account={account} />}
+    </WalletGate>
+  );
+}
+function Vault({ wallet, account, connect }: { wallet?: Wallet; account?: ReactNode; connect?: ReactNode }) {
+  const [tab, setTab] = useState("Overview");
+
+  const {
+    data: v,
+    error,
+    refresh,
+  } = usePoll(
     async () => {
       const c = capital();
       const [assets, cash, receivable, shares] = await Promise.all([
@@ -30,47 +46,71 @@ export function Lend() {
   const price = v && v.shares > 0n ? Number((v.assets * SCALE) / v.shares) / Number(SCALE) : 1;
 
   return (
-    <>
-      <h1>Lend to merchants</h1>
-      <p className="lead">
-        Deposit USDC into the shared vault. It funds merchant cash advances; each advance pays a flat {cfg.fee_bps / 100}%
-        fee that goes to lenders through a rising share price. Repayment is automatic: {cfg.repay_bps / 100}% of every
-        sale at the merchant's till.
-      </p>
-      <div className="card">
-        <h2>Vault</h2>
-        {v ? (
-          <div className="grid">
-            <Stat label="Total assets" value={usd(v.assets)} hint="cash + money lent out" />
-            <Stat label="Available cash" value={usd(v.cash)} hint="what can be withdrawn now" />
-            <Stat label="Lent to merchants" value={usd(v.receivable)} hint="outstanding principal" />
-            <Stat label="Share price" value={price.toFixed(4)} hint="started at 1.0000" />
+    <Workspace account={account}>
+      <div className="spread">
+        <h1>Lending vault</h1>
+        <a className="address" target="_blank" rel="noreferrer" href={EXPLORER_CONTRACT + DEPLOYMENT.capital}>
+          {shortAddr(DEPLOYMENT.capital)} <Icon name="up" />
+        </a>
+      </div>
+      {v ? (
+        <>
+          {wallet ? (
+            <Position wallet={wallet} cash={v.cash} update={refresh} />
+          ) : (
+            <>
+              <div className="balance">
+                <span>Total vault assets</span>
+                <strong>{usd(v.assets)}</strong>
+                <small>USDC on Stellar testnet</small>
+              </div>
+              <div className="center connect">{connect}</div>
+            </>
+          )}
+          <div className="tabs">
+            {["Overview", "Merchants", "Activity"].map((t) => (
+              <button aria-pressed={tab === t} key={t} onClick={() => setTab(t)}>
+                {t}
+              </button>
+            ))}
           </div>
-        ) : (
-          <p className="muted">Loading…</p>
-        )}
-        <p className="muted small">
-          Vault contract{" "}
-          <a href={EXPLORER_CONTRACT + DEPLOYMENT.capital} target="_blank" rel="noreferrer">
-            <code>{DEPLOYMENT.capital.slice(0, 6)}…{DEPLOYMENT.capital.slice(-6)}</code> ↗
-          </a>
-        </p>
-      </div>
-      <WalletGate role="lender">{(w) => <Position wallet={w} />}</WalletGate>
-      <VaultActivity />
-      <div className="card">
-        <h2>Risks</h2>
-        <p className="muted small">
-          Testnet only, unaudited. If a merchant stops selling, their advance may be written off and the unpaid principal is
-          a loss for lenders. While money is lent out, only the cash on hand can be withdrawn.
-        </p>
-      </div>
-    </>
+          <section className="reveal" key={tab}>
+            {tab === "Overview" ? (
+              <>
+                <Line label="Total assets">{usd(v.assets)}</Line>
+                <Line label="Available cash" hint="Available for withdrawals">
+                  {usd(v.cash)}
+                </Line>
+                <Line label="Lent to merchants">{usd(v.receivable)}</Line>
+                <Line label="Share price" hint="Started at 1.0000">
+                  {price.toFixed(4)}
+                </Line>
+                <p>
+                  Deposits fund merchant advances. A flat {cfg.fee_bps / 100}% fee increases the share price as
+                  merchants repay from {cfg.repay_bps / 100}% of each sale.
+                </p>
+              </>
+            ) : (
+              <VaultActivity merchants={tab === "Merchants"} />
+            )}
+          </section>
+          <p className="notice small">
+            <b>Vault risks</b> · This testnet vault is unaudited. Unpaid advances can cause losses. Only available
+            cash can be withdrawn.
+          </p>
+        </>
+      ) : (
+        <LoadState label="the vault" error={error} retry={refresh} />
+      )}
+    </Workspace>
   );
 }
-
-function Position({ wallet }: { wallet: Wallet }) {
-  const { data: p, refresh } = usePoll(
+function Position({ wallet, cash, update }: { wallet: Wallet; cash: bigint; update: () => Promise<void> }) {
+  const {
+    data: p,
+    error,
+    refresh,
+  } = usePoll(
     async () => {
       const c = capital();
       const [shares, value, total, assets, bal, xbal] = await Promise.all([
@@ -86,126 +126,119 @@ function Position({ wallet }: { wallet: Wallet }) {
     8000,
     [wallet.address],
   );
-  const [dep, setDep] = useState("");
-  const [wd, setWd] = useState("");
-  const d = useAction();
-  const w = useAction();
-  const topUp = useAction();
-  const x = useAction();
-  const [showXChain, setShowXChain] = useState(false);
-  if (!p) return <p className="muted">Loading…</p>;
 
+  const [modal, show] = useState<"deposit" | "withdraw" | "bridge" | "swap" | null>(null);
+  const [busy, lock] = useState(false);
+  if (!p) return <LoadState label="your position" error={error} retry={refresh} />;
+  const close = () => show(null);
+  const max = p.value < cash ? p.value : cash;
+  const changed = () => Promise.all([refresh(), update()]);
   return (
-    <div className="card">
-      <h2>Your position</h2>
-      <div className="grid">
-        <Stat label="Your deposit is worth" value={usd(p.value)} hint={`${fromUnits(p.shares)} shares`} />
-        <Stat label="Wallet" value={usd(p.bal)} hint="available to deposit" />
+    <>
+      <div className="balance">
+        <span>Your position</span>
+        <strong>{usd(p.value)}</strong>
+        <small>
+          {fromUnits(p.shares, 2, 7)} shares · {usd(p.bal)} in wallet
+        </small>
       </div>
-
-      {wallet.kind !== "extension" && p.bal === 0n && (
-        <p>
-          <button
-            disabled={topUp.busy}
-            onClick={() =>
-              topUp.run(async () => {
-                const r = await fetch("/api/faucet", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ address: wallet.address }),
-                });
-                const j = await r.json();
-                if (!r.ok) throw new Error(j.error ?? "Faucet failed");
-                await refresh();
-                return j.hash;
-              }, explain)
-            }
-          >
-            {topUp.busy ? "Getting test USDC…" : "Get 25 test USDC"}
-          </button>
-          {topUp.error && <span className="error"> {topUp.error}</span>}
-        </p>
-      )}
-
-      <div className="row" style={{ marginTop: 12 }}>
-        <div className="field">
-          <label htmlFor="dep">Deposit (USDC)</label>
-          <input id="dep" inputMode="decimal" value={dep} onChange={(e) => setDep(e.target.value)} />
-        </div>
-        <button
-          className="primary"
-          disabled={d.busy || !dep}
-          onClick={() =>
-            d.run(async () => {
-              const r = await send(capital(wallet).deposit({ lp: wallet.address, amount: toUnits(dep) }), wallet);
-              setDep("");
-              await refresh();
-              return r.hash;
-            }, (e) => explain(e, "capital"))
-          }
-        >
-          {d.busy ? "Depositing…" : "Deposit"}
+      <div className="actions">
+        <button className="primary" onClick={() => show("deposit")}>
+          <Icon name="plus" />
+          Deposit
+        </button>
+        <button disabled={max === 0n} onClick={() => show("withdraw")}>
+          <Icon name="up" />
+          Withdraw
         </button>
       </div>
-      {d.error && <p className="error">{d.error}</p>}
-      <TxLink hash={d.hash} />
-
-      <div className="row" style={{ marginTop: 12 }}>
-        <div className="field">
-          <label htmlFor="wdr">Withdraw (USDC)</label>
-          <input id="wdr" inputMode="decimal" placeholder={fromUnits(p.value)} value={wd} onChange={(e) => setWd(e.target.value)} />
-        </div>
-        <button
-          disabled={w.busy || p.shares === 0n}
-          onClick={() =>
-            w.run(async () => {
-              // Convert the amount to shares at the current price; empty = everything.
-              const shares = wd ? (toUnits(wd) * p.total) / p.assets : p.shares;
-              const r = await send(capital(wallet).withdraw({ lp: wallet.address, shares: shares > p.shares ? p.shares : shares }), wallet);
-              setWd("");
-              await refresh();
-              return r.hash;
-            }, (e) => explain(e, "capital"))
-          }
-        >
-          {w.busy ? "Withdrawing…" : "Withdraw"}
-        </button>
-      </div>
-      {w.error && <p className="error">{w.error}</p>}
-      <TxLink hash={w.hash} />
-
       {DEPLOYMENT.cctp?.swap && (
-        <div style={{ marginTop: 16 }}>
-          <h3>Deposit from another chain</h3>
-          {p.xbal > 0n && (
-            <p>
-              {usd(p.xbal)} arrived from another chain.{" "}
-              <button
-                className="primary"
-                disabled={x.busy}
-                onClick={() =>
-                  x.run(async () => {
-                    const r = await send(
-                      usdcSwap(wallet)!.deposit({ lp: wallet.address, capital: DEPLOYMENT.capital, amount: p.xbal }),
-                      wallet,
-                    );
-                    await refresh();
-                    return r.hash;
-                  }, (e) => explain(e, "swap"))
-                }
-              >
-                {x.busy ? "Depositing…" : `Deposit ${usd(p.xbal)} in the vault`}
-              </button>
-            </p>
-          )}
-          {x.error && <p className="error">{x.error}</p>}
-          <TxLink hash={x.hash} />
-          <button className="link" onClick={() => setShowXChain((v) => !v)}>
-            {showXChain ? "Hide" : "Bring USDC from Base, Ethereum or Arbitrum (testnets) with Circle CCTP"}
+        <div className="bridgeLinks">
+          {p.xbal > 0n && <button onClick={() => show("swap")}>Deposit {exact(p.xbal)} bridged USDC</button>}
+          <button className="plain" onClick={() => show("bridge")}>
+            Transfer from another chain <Icon name="next" />
           </button>
-          {showXChain && <CrossChainDeposit wallet={wallet} cta="Send" onArrived={() => void refresh()} />}
         </div>
       )}
-    </div>
+      {modal === "bridge" && (
+        <Dialog title="Transfer USDC" close={close} busy={busy}>
+          <CrossChainDeposit wallet={wallet} onBusy={lock} onArrived={() => void refresh()} />
+        </Dialog>
+      )}
+      {modal === "deposit" && (
+        <MoneyDialog
+          title="Deposit"
+          close={close}
+          max={p.bal}
+          domain="capital"
+          action="Deposit"
+          summary={() => (
+            <>
+              {wallet.kind !== "extension" && p.bal === 0n && (
+                <Faucet address={wallet.address} refresh={refresh} />
+              )}
+              <p>
+                Deposits fund merchant advances. Unpaid advances can cause losses and withdrawals depend on
+                available cash.
+              </p>
+            </>
+          )}
+          submit={async (amount) => {
+            const r = await send(capital(wallet).deposit({ lp: wallet.address, amount }), wallet);
+            void changed();
+            return r;
+          }}
+        />
+      )}
+      {modal === "withdraw" && (
+        <MoneyDialog
+          title="Withdraw"
+          close={close}
+          max={max}
+          domain="capital"
+          action="Withdraw"
+          summary={(amount) => {
+            const shares = amount === p.value ? p.shares : p.assets ? (amount * p.total) / p.assets : 0n;
+            return (
+              <>
+                <Line label="Redeem">{fromUnits(shares, 2, 7)} shares</Line>
+                <p>
+                  Your wallet receives the value of these shares at the current price. Withdrawals depend on vault
+                  cash.
+                </p>
+              </>
+            );
+          }}
+          submit={async (amount) => {
+            const shares = amount === p.value ? p.shares : (amount * p.total) / p.assets;
+            if (!shares) throw Error("Amount too small to redeem a share.");
+            const r = await send(capital(wallet).withdraw({ lp: wallet.address, shares }), wallet);
+            void changed();
+            return r;
+          }}
+        />
+      )}
+      {modal === "swap" && (
+        <MoneyDialog
+          title="Deposit bridged USDC"
+          action="Deposit"
+          domain="swap"
+          close={close}
+          max={p.xbal}
+          initial={fromUnits(p.xbal, 2, 7).replaceAll(",", "")}
+          summary={() => (
+            <p>Swap Circle USDC 1:1 for test USDC and deposit into the vault. Unpaid advances can cause losses.</p>
+          )}
+          submit={async (amount) => {
+            const r = await send(
+              usdcSwap(wallet)!.deposit({ lp: wallet.address, capital: DEPLOYMENT.capital, amount }),
+              wallet,
+            );
+            void changed();
+            return r;
+          }}
+        />
+      )}
+    </>
   );
 }

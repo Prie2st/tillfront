@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   connectExtension,
   demoWallet,
@@ -10,24 +10,30 @@ import {
   type Wallet,
 } from "../lib/wallet";
 import { addTrustline, hasTrustline } from "../lib/chain";
-import { connectExistingPasskey, createPasskeyWallet, disconnectPasskey, restorePasskeyWallet } from "../lib/passkey";
+import {
+  connectExistingPasskey,
+  createPasskeyWallet,
+  disconnectPasskey,
+  restorePasskeyWallet,
+} from "../lib/passkey";
 import { explain } from "../lib/contracts";
+import { Dialog, CopyButton, Icon, SimpleHeader } from "./Workspace";
 import { shortAddr } from "../lib/money";
 
-const ROLE_TEXT: Record<Role, string> = {
-  merchant: "Connect the wallet that receives your sales.",
-  customer: "Connect a wallet to pay.",
-  lender: "Connect the wallet you lend from.",
-};
-
-const PASSKEY_CTA: Record<Role, string> = {
-  merchant: "Open your till with a passkey",
-  customer: "Pay with a passkey",
-  lender: "Lend with a passkey",
-};
-
-/** Asks the user to connect (browser wallet or demo wallet), then renders children with it. */
-export function WalletGate({ role, children }: { role: Role; children: (w: Wallet) => ReactNode }) {
+export function WalletGate({
+  role,
+  children,
+  guest,
+}: {
+  role: Role;
+  children: (w: Wallet, account: ReactNode) => ReactNode;
+  guest?: (connect: ReactNode) => ReactNode;
+}) {
+  const [step, setStep] = useState<"options" | "passkey">("options");
+  const [showGate, setShowGate] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const started = useRef(false);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,8 +41,9 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
 
   async function useDemo() {
     setError(null);
-    const w = demoWallet(role);
+    setBusy("Connecting demo wallet…");
     try {
+      const w = demoWallet(role);
       await prepareDemoWallet(w, setBusy);
       rememberChoice(role, "demo");
       setWallet(w);
@@ -51,8 +58,8 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
     setError(null);
     try {
       setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
-      const restored = mode === "new" ? await restorePasskeyWallet().catch(() => null) : null;
-      const w = restored ?? (mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey());
+      const w = mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey();
+      localStorage.setItem("tillfront.passkey." + role, w.address);
       rememberChoice(role, "passkey");
       setWallet(w);
     } catch (e) {
@@ -72,11 +79,14 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
   async function useExtension() {
     setError(null);
     try {
+      // The wallet kit presents its own picker outside the native dialog.
+      if (guest) setShowGate(false);
       setBusy("Waiting for your wallet…");
       const w = await connectExtension();
       setNeedsTrust(!(await hasTrustline(w.address)));
       setWallet(w);
     } catch (e) {
+      if (guest) setShowGate(true);
       setError(explain(e));
     } finally {
       setBusy(null);
@@ -98,91 +108,218 @@ export function WalletGate({ role, children }: { role: Role; children: (w: Walle
   }
 
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const choice = rememberedChoice(role);
     if (choice === "demo") void useDemo();
-    if (choice === "passkey")
+    if (choice === "passkey") {
+      setBusy("Restoring your wallet…");
       void restorePasskeyWallet()
-        .then((w) => w && setWallet(w))
-        .catch(() => undefined);
+        .then((w) => {
+          if (w && w.address === localStorage.getItem("tillfront.passkey." + role)) setWallet(w);
+        })
+        .catch(() => undefined)
+        .finally(() => setBusy(null));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
   function disconnect() {
     if (wallet?.kind === "passkey") void disconnectPasskey();
+    setShowAccount(false);
+    setNeedsTrust(false);
+    setShowGate(false);
+    setStep("options");
+    setError(null);
     rememberChoice(role, null);
     setWallet(null);
   }
 
   function resetDemo() {
-    if (!confirm("Start over with a new demo wallet? The current test funds in it are left behind.")) return;
+    setResetting(false);
     forgetDemoWallet(role);
-    rememberChoice(role, null);
-    setWallet(null);
+    disconnect();
   }
 
-  if (!wallet) {
-    return (
-      <div className="card gate">
-        <p>{ROLE_TEXT[role]}</p>
-        <div style={{ marginBottom: 12 }}>
-          <button className="primary big" disabled={!!busy} onClick={() => usePasskey("new")}>
-            {PASSKEY_CTA[role]}
-          </button>
-          <p className="muted small">
-            Face ID, fingerprint or Windows Hello. No app, no seed phrase, no network fees.{" "}
-            <button className="link" disabled={!!busy} onClick={() => usePasskey("existing")}>
-              I already have a passkey wallet
-            </button>
-          </p>
-        </div>
-        <div className="row">
-          <button disabled={!!busy} onClick={useExtension}>
-            Use a browser wallet
-          </button>
-          <button disabled={!!busy} onClick={useDemo}>
-            Try with a demo wallet
-          </button>
-        </div>
-        <p className="muted small">
-          Browser wallets: Varial (Freighter), LOBSTR, xBull and others, set to <b>Testnet</b>. The demo wallet is a
-          throwaway testnet key stored in this browser.
-        </p>
-        {busy && <p className="muted">{busy}</p>}
-        {error && <p className="error">{error}</p>}
-      </div>
-    );
-  }
-
-  return (
+  const status = (
     <>
-      <div className="walletbar">
-        <span>
-          {wallet.kind === "demo" ? "Demo wallet" : wallet.kind === "passkey" ? "Passkey wallet" : "Wallet"}{" "}
-          <code title={wallet.address}>{shortAddr(wallet.address)}</code>
-        </span>
-        <span className="row">
-          {wallet.kind === "demo" && (
-            <button className="link" onClick={resetDemo}>
-              new demo wallet
-            </button>
-          )}
-          <button className="link" onClick={disconnect}>
-            disconnect
-          </button>
-        </span>
-      </div>
-      {needsTrust ? (
-        <div className="card">
-          <p>This account can't hold USDC yet. Enable it once (a small testnet transaction).</p>
-          <button className="primary" disabled={!!busy} onClick={enableUsdc}>
-            Enable USDC
-          </button>
-          {busy && <p className="muted">{busy}</p>}
-          {error && <p className="error">{error}</p>}
-        </div>
-      ) : (
-        children(wallet)
+      {busy && (
+        <p className="small muted" role="status">
+          <i className="spinner" /> {busy}
+        </p>
+      )}
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
       )}
     </>
   );
+
+  if (!wallet) {
+    const choices = (
+      <div className="choices" key={step}>
+        {step === "options" ? (
+          <>
+            <button
+              className="primary big"
+              disabled={!!busy}
+              onClick={() => {
+                setStep("passkey");
+                setError(null);
+              }}
+            >
+              Continue with passkey <Icon name="arrow" />
+            </button>
+            <button className="big" disabled={!!busy} onClick={useExtension}>
+              <Icon name="browser" />
+              Connect browser wallet
+            </button>
+            <div className="or">or</div>
+            <button className="plain demo-action" disabled={!!busy} onClick={useDemo}>
+              <Icon name="demo" />
+              Try a demo wallet
+            </button>
+            <small>Uses test funds and stays in this browser.</small>
+            <details className="small">
+              <summary>Supported wallets</summary>
+              <p>Use Freighter, LOBSTR, xBull or another Stellar wallet set to Testnet.</p>
+            </details>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              Use Face ID, your fingerprint or Windows Hello. Passkey transactions require a fee sponsor.
+            </p>
+            <button className="primary big" disabled={!!busy} onClick={() => usePasskey("existing")}>
+              Use existing passkey
+            </button>
+            <button className="big" disabled={!!busy} onClick={() => usePasskey("new")}>
+              Create a passkey
+            </button>
+            <button
+              className="plain"
+              disabled={!!busy}
+              onClick={() => {
+                setStep("options");
+                setError(null);
+              }}
+            >
+              <Icon name="back" />
+              Other options
+            </button>
+          </>
+        )}
+        {status}
+      </div>
+    );
+    if (guest)
+      return guest(
+        <>
+          <button className="primary big" disabled={!!busy} onClick={() => setShowGate(true)}>
+            {busy || "Connect wallet"} <Icon name="arrow" />
+          </button>
+          {showGate && (
+            <Dialog
+              title="Connect a lending wallet"
+              busy={!!busy}
+              close={() => {
+                setShowGate(false);
+                setStep("options");
+                setError(null);
+              }}
+            >
+              {choices}
+            </Dialog>
+          )}
+        </>,
+      );
+    if (role === "customer") return choices;
+    return (
+      <>
+        <SimpleHeader switchRole />
+        <div className="entry">
+          <div className="login">
+            <img src="/till-wallet.svg" alt="" width="164" height="134" />
+            <h1>Open your till</h1>
+            <p className="muted">Connect a wallet to accept test USDC on Stellar.</p>
+            {choices}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const label =
+    wallet.kind === "demo" ? "Demo wallet" : wallet.kind === "passkey" ? "Passkey wallet" : "Browser wallet";
+  const account = (
+    <>
+      <button className="plain account" aria-label={"Manage " + label} onClick={() => setShowAccount(true)}>
+        <span className="avatar">
+          <Icon name="wallet" />
+        </span>
+        <span>
+          {label}
+          <small>{shortAddr(wallet.address)}</small>
+        </span>
+        <Icon name="next" />
+      </button>
+      {showAccount && (
+        <Dialog
+          title={resetting ? "New demo wallet" : label}
+          close={() => {
+            setShowAccount(false);
+            setResetting(false);
+          }}
+        >
+          {resetting ? (
+            <div className="stack">
+              <p>
+                A new wallet leaves your current test funds behind. You won’t be able to recover this wallet from
+                this browser.
+              </p>
+              <button onClick={() => setResetting(false)}>Cancel</button>
+              <button className="primary" onClick={resetDemo}>
+                Start over
+              </button>
+            </div>
+          ) : (
+            <>
+              <p className="muted small">Stellar testnet</p>
+              <code>{wallet.address}</code>
+              <div className="stack">
+                <CopyButton value={wallet.address} label="Copy address" />
+                {wallet.kind === "demo" && <button onClick={() => setResetting(true)}>New demo wallet</button>}
+                <button className="primary" onClick={disconnect}>
+                  Disconnect wallet
+                </button>
+              </div>
+            </>
+          )}
+        </Dialog>
+      )}
+    </>
+  );
+  if (needsTrust) {
+    const enable = (
+      <div className="stack">
+        <p>Enable USDC on this wallet with a one-time testnet transaction.</p>
+        <button className="primary" disabled={!!busy} onClick={enableUsdc}>
+          Enable USDC
+        </button>
+        <button disabled={!!busy} onClick={disconnect}>
+          Disconnect wallet
+        </button>
+        {status}
+      </div>
+    );
+    if (guest) return guest(enable);
+    return (
+      <>
+        {role !== "customer" && <SimpleHeader />}
+        <div className="till">{enable}</div>
+      </>
+    );
+  }
+  return children(wallet, account);
 }

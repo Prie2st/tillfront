@@ -32,11 +32,16 @@ export function Terminal() {
     if (isCurrency(cur)) saveCurrency(tillId, cur);
   });
 
-  if (!ok) return <div className="card">This pairing link isn't valid. Scan the code on the merchant's dashboard again.</div>;
+  if (!ok)
+    return (
+      <div className="welcome center">
+        This pairing link isn't valid. Scan the code on the merchant's dashboard again.
+      </div>
+    );
 
   return (
-    <>
-      <div className="walletbar">
+    <section className="till terminal">
+      <div className="spread">
         <span>
           Staff terminal · <b>{info?.name ?? `Till ${shortAddr(tillId)}`}</b>
         </span>
@@ -47,13 +52,15 @@ export function Terminal() {
             nav("/");
           }}
         >
-          unpair this phone
+          Unpair phone
         </button>
       </div>
+      <h1 className="center">New sale</h1>
       <Register tillId={tillId} />
       <p className="muted small" style={{ textAlign: "center" }}>
-        This phone can take payments for the shop. It holds no keys and can't move money. <Link to="/">About Tillfront</Link>
+        This phone can take payments for the shop. It holds no keys and can't move money.{" "}
+        <Link to="/">About Tillfront</Link>
       </p>
-    </>
+    </section>
   );
 }

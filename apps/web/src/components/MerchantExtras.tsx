@@ -1,3 +1,6 @@
+import { CopyButton, Dialog, Icon, LoadState } from "./Workspace";
+import { Line, MoneyDialog, exact } from "./Actions";
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { TxLink, useAction, usePoll } from "./ui";
@@ -5,108 +8,149 @@ import { Local } from "./Local";
 import { explain, send, till } from "../lib/contracts";
 import { EXPLORER_TX } from "../lib/config";
 import { CURRENCIES, isCurrency, saveCurrency, savedCurrency, type Currency } from "../lib/fx";
-import { shortAddr, toUnits, usd } from "../lib/money";
-import { download, historyCsv, tillHistoryWithSource, tillInfo, type Dated, type TillEvent } from "../lib/tillinfo";
+import { shortAddr, usd } from "../lib/money";
+import {
+  download,
+  historyCsv,
+  tillHistoryWithSource,
+  tillInfo,
+  type Dated,
+  type TillEvent,
+} from "../lib/tillinfo";
 import type { Wallet } from "../lib/wallet";
 
 /** Shop name, display currency and staff phones. */
 export function ShopCard({ wallet, tillId }: { wallet: Wallet; tillId: string }) {
-  const { data: info, refresh } = usePoll(() => tillInfo(tillId, true), 60000, [tillId]);
+  const { data: info, error, refresh } = usePoll(() => tillInfo(tillId, true), 60000, [tillId]);
   const [name, setName] = useState("");
   const [cur, setCur] = useState<Currency | null>(savedCurrency(tillId));
   const [pairing, setPairing] = useState(false);
   const save = useAction();
-  if (!info) return null;
+  const [editing, edit] = useState(false);
+  if (!info) return <LoadState label="shop" error={error} retry={refresh} />;
 
   const pairUrl = `${window.location.origin}/terminal/${tillId}${cur ? `?cur=${cur}` : ""}`;
 
   return (
-    <div className="card">
-      <h2>Your shop</h2>
-      {info.version >= 2 ? (
-        <div className="row">
-          <div className="field">
-            <label htmlFor="shop">Shop name (shown to customers and on receipts)</label>
-            <input id="shop" maxLength={64} placeholder={info.name ?? "e.g. Mia's Bakery"} value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <button
-            disabled={save.busy || !name.trim()}
-            onClick={() =>
-              save.run(async () => {
-                const r = await send(till(tillId, wallet).set_name({ name: name.trim() }), wallet);
-                setName("");
-                await refresh();
-                return r.hash;
-              }, (e) => explain(e, "till"))
-            }
-          >
-            {save.busy ? "Saving…" : "Save"}
-          </button>
-        </div>
-      ) : (
-        <p className="muted small">
-          This till was opened before shop names, tips and refunds existed. Tills opened now have them.
-        </p>
-      )}
-      {save.error && <p className="error">{save.error}</p>}
-      <TxLink hash={save.hash} />
-
-      <div className="row" style={{ marginTop: 12 }}>
-        <div className="field">
-          <label htmlFor="cur">Show prices in your currency too</label>
-          <select
-            id="cur"
-            value={cur ?? ""}
-            onChange={(e) => {
-              const c = isCurrency(e.target.value) ? e.target.value : null;
-              saveCurrency(tillId, c);
-              setCur(c);
-            }}
-          >
-            <option value="">USD only</option>
-            {CURRENCIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} · {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <p className="muted small">
-        Live rates from the <a href="https://reflector.network" target="_blank" rel="noreferrer">Reflector</a> oracle on
-        Stellar. Customers always pay in USDC; the local amount is for reference. {cur && <Local units={100_000_000n} cur={cur} prefix="$10 ≈ " />}
-      </p>
-
-      <div style={{ marginTop: 12 }}>
-        <button onClick={() => setPairing((v) => !v)}>{pairing ? "Done" : "Add a staff phone"}</button>
-        {pairing && (
-          <div className="pair">
-            <QRCodeSVG value={pairUrl} size={180} marginSize={2} />
-            <div>
-              <p>
-                Scan this with a staff member's phone. It becomes a register for your shop: it can ring up sales and show
-                the payment QR, but it holds no keys, so it can't withdraw, refund or take an advance. Payments always land in
-                your till.
-              </p>
-              <button className="link" onClick={() => void navigator.clipboard?.writeText(pairUrl)}>
-                Copy pairing link
+    <>
+      <h1>Shop settings</h1>
+      <section className="settings">
+        <h2>Shop name</h2>
+        {info.version >= 2 ? (
+          <>
+            <div className="spread">
+              <span>{info.name || "Set a name for receipts and checkout"}</span>
+              <button
+                onClick={() => {
+                  setName(info.name ?? "");
+                  edit(true);
+                }}
+              >
+                Edit name
               </button>
             </div>
-          </div>
+            {editing && (
+              <Dialog title="Shop name" close={() => edit(false)} busy={save.busy}>
+                <div className="stack">
+                  <label htmlFor="shop">Shown to customers at checkout and on receipts</label>
+                  <input
+                    id="shop"
+                    placeholder="e.g. Mia’s Bakery"
+                    maxLength={64}
+                    value={name}
+                    disabled={save.busy}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  {save.error && <p className="error">{save.error}</p>}
+                  <button
+                    className="primary big"
+                    disabled={save.busy || !name.trim() || name.trim() === info.name}
+                    onClick={() =>
+                      save.run(
+                        async () => {
+                          const r = await send(till(tillId, wallet).set_name({ name: name.trim() }), wallet);
+                          await refresh();
+                          edit(false);
+                          return r.hash;
+                        },
+                        (e) => explain(e, "till"),
+                      )
+                    }
+                  >
+                    {save.busy ? "Saving…" : "Save name"}
+                  </button>
+                </div>
+              </Dialog>
+            )}
+            <TxLink hash={save.hash} />
+          </>
+        ) : (
+          <p>This older till does not support shop names, tips or refunds.</p>
         )}
-      </div>
-    </div>
+      </section>
+      <section className="settings">
+        <h2>Display currency</h2>
+        <label htmlFor="cur">Show prices in</label>
+        <select
+          id="cur"
+          value={cur ?? ""}
+          onChange={(e) => {
+            const c = isCurrency(e.target.value) ? e.target.value : null;
+            saveCurrency(tillId, c);
+            setCur(c);
+          }}
+        >
+          <option value="">USD only</option>
+          {CURRENCIES.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code} · {c.name}
+            </option>
+          ))}
+        </select>
+
+        <p>
+          Customers pay in USDC. Estimates use{" "}
+          <a target="_blank" rel="noreferrer" href="https://reflector.network">
+            Reflector
+          </a>{" "}
+          rates. {cur && <Local units={100000000n} cur={cur} prefix="$10 ≈ " />}
+        </p>
+      </section>
+      <section className="settings">
+        <h2>Staff terminal</h2>
+        <p>Staff can take payments without access to your wallet, refunds or advances.</p>
+        <button onClick={() => setPairing(true)}>
+          <Icon name="plus" />
+          Add a staff phone
+        </button>
+        {pairing && (
+          <Dialog title="Pair a staff phone" close={() => setPairing(false)}>
+            <div className="stack center">
+              <p>Scan with the staff phone to open this shop’s register. Payments go straight to your till.</p>
+              <div className="qr">
+                <QRCodeSVG value={pairUrl} size={238} marginSize={4} />
+              </div>
+              <CopyButton value={pairUrl} label="Copy pairing link" />
+              <a className="pill primary" href={pairUrl} target="_blank" rel="noreferrer">
+                Open terminal <Icon name="up" />
+              </a>
+            </div>
+          </Dialog>
+        )}
+      </section>
+    </>
   );
 }
-
 /** Recent activity from on-chain events, with refunds, receipts and CSV export. */
 export function ActivityCard({
   wallet,
   tillId,
   onChange,
+  compact = false,
 }: {
   wallet: Wallet;
   tillId: string;
+  compact?: boolean;
   onChange: () => void;
 }) {
   const { data, error, refresh } = usePoll(
@@ -119,40 +163,57 @@ export function ActivityCard({
   );
   const cur = savedCurrency(tillId);
   const [show, setShow] = useState(8);
-  if (error) return <div className="card error">Couldn't load activity: {error}</div>;
-  if (!data) return null;
+  if (!data) return <LoadState label="activity" error={error} retry={refresh} />;
 
   const refundedBy = new Map<string, bigint>();
   for (const e of data.events)
-    if (e.kind === "refunded") refundedBy.set(e.order.toString(), (refundedBy.get(e.order.toString()) ?? 0n) + e.amount);
+    if (e.kind === "refunded")
+      refundedBy.set(e.order.toString(), (refundedBy.get(e.order.toString()) ?? 0n) + e.amount);
   const shown = [...data.events].reverse().filter((e) => e.kind !== "invested" && e.kind !== "divested");
   const tips = data.events.reduce((a, e) => a + (e.kind === "paid" ? e.tip : 0n), 0n);
 
   return (
-    <div className="card">
+    <section>
       <div className="spread">
-        <h2>Activity</h2>
-        <button
-          disabled={data.events.length === 0}
-          onClick={() => download(`tillfront-${tillId.slice(0, 6)}-${new Date().toISOString().slice(0, 10)}.csv`, historyCsv(tillId, data.events))}
-        >
-          Download CSV for your books
-        </button>
+        {compact ? <h2>Recent activity</h2> : <h1>Activity</h1>}
+        {compact ? (
+          <Link to="/merchant?view=activity">View all</Link>
+        ) : (
+          <button
+            disabled={!data.events.length}
+            onClick={() =>
+              download(
+                "tillfront-" + tillId.slice(0, 6) + "-" + new Date().toISOString().slice(0, 10) + ".csv",
+                historyCsv(tillId, data.events),
+              )
+            }
+          >
+            <Icon name="down" />
+            Export CSV
+          </button>
+        )}
       </div>
-      {tips > 0n && <p className="muted small">Tips received: {usd(tips)}</p>}
+      {tips > 0n && <p>{usd(tips)} in tips</p>}
       {shown.length === 0 ? (
-        <p className="muted">No activity yet. Sales show up here as soon as they're paid.</p>
+        <div className="empty">
+          <Icon name="receipt" />
+          <h2>No activity yet</h2>
+          <p>Paid sales will appear here.</p>
+          <Link to="/merchant/sale" className="pill">
+            New sale
+          </Link>
+        </div>
       ) : (
         <ul className="activity">
-          {shown.slice(0, show).map((e) => (
+          {shown.slice(0, compact ? 4 : show).map((e, i) => (
             <Row
-              key={e.tx + e.kind + ("order" in e ? e.order : "")}
+              key={e.tx + e.kind + ("order" in e ? e.order : i)}
               e={e}
               cur={cur}
-              tillId={tillId}
               wallet={wallet}
+              tillId={tillId}
               canRefund={data.info.version >= 2}
-              refunded={"order" in e ? (refundedBy.get(e.order.toString()) ?? 0n) : 0n}
+              refunded={"order" in e ? (refundedBy.get(String(e.order)) ?? 0n) : 0n}
               onChange={() => {
                 void refresh();
                 onChange();
@@ -161,20 +222,21 @@ export function ActivityCard({
           ))}
         </ul>
       )}
-      {shown.length > show && (
-        <button className="link" onClick={() => setShow((n) => n + 20)}>
-          Show more
-        </button>
+      {!compact && shown.length > show && <button onClick={() => setShow((n) => n + 20)}>Show more</button>}
+      {error ? (
+        <p className="error">Couldn’t refresh activity.</p>
+      ) : (
+        !compact && (
+          <small>
+            {data.source === "indexer"
+              ? "History from the Tillfront indexer"
+              : "Recent history only. Stellar keeps about 7 days of events."}
+          </small>
+        )
       )}
-      <p className="muted small">
-        {data.source === "indexer"
-          ? "Full history from the till's on-chain events, kept by the Tillfront indexer."
-          : "From the till's on-chain events. The indexer isn't reachable, so this covers about the last 7 days (what the public RPC keeps)."}
-      </p>
-    </div>
+    </section>
   );
 }
-
 function Row({
   e,
   cur,
@@ -192,92 +254,90 @@ function Row({
   refunded: bigint;
   onChange: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [amt, setAmt] = useState("");
-  const r = useAction();
-  const time = e.time.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
-  const tx = (
-    <a className="small" href={EXPLORER_TX + e.tx} target="_blank" rel="noreferrer">
-      tx ↗
-    </a>
-  );
-
-  if (e.kind === "paid") {
-    const total = e.amount + e.tip;
-    const left = total - refunded;
-    return (
-      <li>
-        <div className="spread">
-          <span>
-            <b>{usd(total)}</b> sale{e.tip > 0n && <span className="muted"> (incl. {usd(e.tip)} tip)</span>}
-            {refunded > 0n && <span className="muted"> · {usd(refunded)} refunded</span>}
-            {e.repaid > 0n && <span className="muted"> · {usd(e.repaid)} to advance</span>}
-            <br />
-            <span className="muted small">
-              {time} · from {shortAddr(e.payer)} · <Local units={total} cur={cur} prefix="≈ " />
-            </span>
-          </span>
-          <span className="row small">
-            <a href={`/receipt/${tillId}/${e.order}${cur ? `?cur=${cur}` : ""}`} target="_blank" rel="noreferrer">
-              receipt
-            </a>
-            {tx}
-            {canRefund && left > 0n && (
-              <button className="link" onClick={() => setOpen((v) => !v)}>
-                refund
-              </button>
-            )}
-          </span>
-        </div>
-        {open && (
-          <div className="row" style={{ marginTop: 6 }}>
-            <input
-              inputMode="decimal"
-              placeholder={`up to ${usd(left).slice(1)}`}
-              value={amt}
-              onChange={(x) => setAmt(x.target.value)}
-              style={{ maxWidth: 140 }}
-            />
-            <button
-              disabled={r.busy}
-              onClick={() =>
-                r.run(async () => {
-                  const a = amt ? toUnits(amt) : left;
-                  if (!confirm(`Refund ${usd(a)} to ${shortAddr(e.payer)}? This sends the money back and can't be undone.`)) return;
-                  const res = await send(till(tillId, wallet).refund({ order_id: e.order, amount: a }), wallet);
-                  setOpen(false);
-                  setAmt("");
-                  onChange();
-                  return res.hash;
-                }, (x) => explain(x, "till"))
-              }
-            >
-              {r.busy ? "Refunding…" : amt ? `Refund $${amt}` : `Refund all ${usd(left)}`}
-            </button>
-          </div>
-        )}
-        {r.error && <p className="error small">{r.error}</p>}
-      </li>
-    );
-  }
-  const label =
-    e.kind === "received"
-      ? `Received ${usd(e.amount)} by direct transfer${e.repaid > 0n ? ` (${usd(e.repaid)} to advance)` : ""}`
-      : e.kind === "refunded"
-        ? `Refunded ${usd(e.amount)} to ${shortAddr(e.to)} (order ${e.order})`
-        : e.kind === "withdrawn"
-          ? `Withdrew ${usd(e.amount)} to ${shortAddr(e.to)}`
-          : "";
+  const [view, set] = useState<"details" | "refund" | null>(null);
+  const inbound = e.kind === "paid" || e.kind === "received";
+  const total = e.kind === "paid" ? e.amount + e.tip : e.amount;
+  const title = {
+    paid: "Sale",
+    received: "Direct transfer",
+    withdrawn: "Withdrawal",
+    refunded: "Refund",
+    invested: "Invested",
+    divested: "Divested",
+  }[e.kind];
+  const time = e.time.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const left = total - refunded;
   return (
     <li>
-      <div className="spread">
-        <span>
-          {label}
-          <br />
-          <span className="muted small">{time}</span>
+      <button className="plain event" onClick={() => set("details")}>
+        <span className={"avatar " + (inbound ? "in" : "")}>
+          <Icon name={inbound ? "down" : "up"} />
         </span>
-        <span className="small">{tx}</span>
-      </div>
+        <span>
+          {title}
+          {refunded > 0n && e.kind === "paid" && " · " + (left > 0n ? "Partly refunded" : "Refunded")}
+          <small>{time}</small>
+        </span>
+        <b>
+          {inbound ? "+" : "−"}
+          {exact(total)}
+        </b>
+        <Icon name="next" />
+      </button>
+      {view === "details" && (
+        <Dialog title={title} close={() => set(null)}>
+          <div className="center">
+            <div className="number">{exact(total)}</div>
+            <small>
+              {time} <Local units={total} cur={cur} prefix="≈ " />
+            </small>
+          </div>
+          {"order" in e && <Line label="Order">{String(e.order)}</Line>}
+          {"payer" in e && <Line label="Customer">{shortAddr(e.payer)}</Line>}
+          {"to" in e && <Line label="To">{shortAddr(e.to)}</Line>}
+          {"tip" in e && <Line label="Tip">{exact(e.tip)}</Line>}
+          {"repaid" in e && e.repaid > 0n && <Line label="Advance repayment">{exact(e.repaid)}</Line>}
+          {e.kind === "paid" && refunded > 0n && <Line label="Refunded">{exact(refunded)}</Line>}
+          <div className="stack center">
+            <a href={EXPLORER_TX + e.tx} target="_blank" rel="noreferrer">
+              View transaction ↗
+            </a>
+            {e.kind === "paid" && (
+              <>
+                <a
+                  className="pill primary"
+                  target="_blank"
+                  rel="noreferrer"
+                  href={"/receipt/" + tillId + "/" + e.order + (cur ? "?cur=" + cur : "")}
+                >
+                  View receipt
+                </a>
+                {canRefund && left > 0n && <button onClick={() => set("refund")}>Refund payment</button>}
+              </>
+            )}
+          </div>
+        </Dialog>
+      )}
+      {view === "refund" && e.kind === "paid" && (
+        <MoneyDialog
+          close={() => set(null)}
+          title="Refund payment"
+          action="Refund"
+          max={left}
+          domain="till"
+          summary={() => (
+            <p>
+              Send USDC back to {shortAddr(e.payer)}. Enter a partial amount or use the full balance. Refunds can’t
+              be undone.
+            </p>
+          )}
+          submit={async (amount) => {
+            const r = await send(till(tillId, wallet).refund({ order_id: e.order, amount }), wallet);
+            onChange();
+            return r;
+          }}
+        />
+      )}
     </li>
   );
 }

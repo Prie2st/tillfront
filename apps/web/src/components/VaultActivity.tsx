@@ -24,77 +24,90 @@ interface TillRow {
  * the vault's latest advances, repayments, deposits and withdrawals. Hidden if
  * the API/indexer isn't running.
  */
-export function VaultActivity() {
-  const { data } = usePoll(
+export function VaultActivity({ merchants }: { merchants: boolean }) {
+  const { data, error, refresh } = usePoll(
     async () => {
       const [ev, ti] = await Promise.all([
         fetch("/api/capital/events?limit=15").then((r) => (r.ok ? r.json() : null)),
         fetch("/api/tills").then((r) => (r.ok ? r.json() : null)),
       ]);
-      if (!ev || !ti) return null;
+      if (!ev || !ti) throw Error("History is unavailable right now.");
       const tills = ti.tills as TillRow[];
-      const names = await Promise.all(tills.map((t) => tillInfo(t.till).then((i) => i.name).catch(() => null)));
+      const names = await Promise.all(
+        tills.map((t) =>
+          tillInfo(t.till)
+            .then((i) => i.name)
+            .catch(() => null),
+        ),
+      );
       return { events: ev.events as VaultEvent[], tills: tills.map((t, i) => ({ ...t, name: names[i] })) };
     },
     15000,
     [],
   );
-  if (!data) return null;
+  if (!data)
+    return error ? (
+      <p>
+        {error} <button onClick={refresh}>Retry</button>
+      </p>
+    ) : (
+      <p role="status">Loading…</p>
+    );
 
-  return (
-    <>
-      <div className="card">
-        <h2>Merchants</h2>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Till</th>
-              <th>Orders</th>
-              <th>Sales</th>
-              <th>Refunded</th>
+  return merchants ? (
+    <div className="merchants">
+      {data.tills.length === 0 && <p>No merchant tills yet.</p>}
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Till</th>
+            <th>Orders</th>
+            <th>Sales</th>
+            <th>Refunded</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.tills.map((t) => (
+            <tr key={t.till}>
+              <td>
+                <a title={t.till} href={EXPLORER_CONTRACT + t.till} target="_blank" rel="noreferrer">
+                  {t.name ?? shortAddr(t.till)}
+                </a>
+              </td>
+              <td>{t.orders}</td>
+              <td>{usd(t.sales)}</td>
+              <td>{BigInt(t.refunds) > 0n ? usd(t.refunds) : "–"}</td>
             </tr>
-          </thead>
-          <tbody>
-            {data.tills.map((t) => (
-              <tr key={t.till}>
-                <td>
-                  <a href={EXPLORER_CONTRACT + t.till} target="_blank" rel="noreferrer">
-                    {t.name ?? shortAddr(t.till)}
-                  </a>
-                </td>
-                <td>{t.orders}</td>
-                <td>{usd(t.sales)}</td>
-                <td>{BigInt(t.refunds) > 0n ? usd(t.refunds) : "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="muted small">Every till opened through the factory, with all-time sales recorded on-chain.</p>
-      </div>
-      <div className="card">
-        <h2>Vault activity</h2>
-        {data.events.length === 0 ? (
-          <p className="muted">Nothing yet.</p>
-        ) : (
-          <ul className="activity">
-            {data.events.map((e) => (
-              <li key={e.tx + e.kind + e.ledger}>
-                <div className="spread">
-                  <span>
-                    {describe(e)}
-                    <br />
-                    <span className="muted small">{new Date(e.time).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</span>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted small">Every till opened through the factory, with all-time sales recorded on-chain.</p>
+    </div>
+  ) : (
+    <div>
+      {data.events.length === 0 ? (
+        <p className="muted">Nothing yet.</p>
+      ) : (
+        <ul className="activity">
+          {data.events.map((e) => (
+            <li className="vault-event" key={e.tx + e.kind + e.ledger}>
+              <div className="spread">
+                <span>
+                  {describe(e)}
+                  <br />
+                  <span className="muted small">
+                    {new Date(e.time).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
                   </span>
-                  <a className="small" href={EXPLORER_TX + e.tx} target="_blank" rel="noreferrer">
-                    tx ↗
-                  </a>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
+                </span>
+                <a className="small" href={EXPLORER_TX + e.tx} target="_blank" rel="noreferrer">
+                  View transaction ↗
+                </a>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
