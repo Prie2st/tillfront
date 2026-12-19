@@ -33,8 +33,11 @@ import { enqueue, relay, type RelayConfig } from "./relay.js";
 import { Indexer } from "./indexer.js";
 
 const env = process.env;
+const onVercel = env.VERCEL === "1";
 const deployment = JSON.parse(
-  readFileSync(resolve(env.DEPLOYMENT ?? "../../deployments/testnet.json"), "utf8"),
+  env.DEPLOYMENT
+    ? readFileSync(resolve(env.DEPLOYMENT), "utf8")
+    : readFileSync(new URL("../../../deployments/testnet.json", import.meta.url), "utf8"),
 ) as {
   token: string;
   network: string;
@@ -107,15 +110,47 @@ const indexer =
     ? null
     : new Indexer({
         server,
-        dbPath: resolve(env.INDEX_DB ?? `data/index-${deployment.network}.db`),
+        dbPath: onVercel ? ":memory:" : resolve(env.INDEX_DB ?? `data/index-${deployment.network}.db`),
         startLedger: deployment.startLedger,
         factory: deployment.factory,
         capital: deployment.capital,
         extra: deployment.cctp?.swap ? [deployment.cctp.swap] : [],
       });
-if (indexer) void indexer.run();
+if (indexer && !onVercel) void indexer.run();
 
-const app = new Hono();
+export const app = new Hono();
+
+// A serverless instance can be frozen between requests. Share one refresh
+// among concurrent reads and never claim full history after RPC retention lapses.
+if (onVercel && indexer) {
+  let refresh: Promise<void> | undefined;
+  let lastSync = 0;
+  async function sync(index: Indexer) {
+    const oldest = (await server.getHealth()).oldestLedger;
+    if (oldest && Math.max(deployment.startLedger, index.indexedLedger() + 1) < oldest) {
+      throw new Error("Deployment history outside the RPC retention window");
+    }
+    for (let i = 0; i < 32; i++) {
+      if (await index.step()) {
+        lastSync = Date.now();
+        return;
+      }
+    }
+    throw new Error("Indexer catching up");
+  }
+  app.use("/api/*", async (c, next) => {
+    if (c.req.method === "GET" && c.req.path !== "/api/health" && Date.now() - lastSync > 5000) {
+      try {
+        refresh ??= sync(indexer).finally(() => { refresh = undefined; });
+        await refresh;
+      } catch (error) {
+        console.error("indexer:", (error as Error).message);
+        return c.json({ error: "Full history unavailable" }, 503);
+      }
+    }
+    await next();
+  });
+}
 
 const isContract = (id: string) => StrKey.isValidContract(id);
 
@@ -162,6 +197,7 @@ app.post("/api/relay", async (c) => {
 });
 
 app.post("/api/faucet", async (c) => {
+  if (!faucet) return c.json({ error: "Faucet not configured" }, 503);
   const body = (await c.req.json().catch(() => ({}))) as { address?: unknown };
   const address = String(body.address ?? "");
   if (!StrKey.isValidEd25519PublicKey(address) && !StrKey.isValidContract(address)) {
@@ -187,8 +223,10 @@ app.post("/api/faucet", async (c) => {
   }
 });
 
-const port = Number(env.PORT ?? 8787);
-serve({ fetch: app.fetch, port });
-console.log(
-  `tillfront api on http://localhost:${port} (faucet ${faucet?.publicKey() ?? "disabled"}, sponsor ${sponsor?.publicKey() ?? "disabled"})`,
-);
+if (!onVercel) {
+  const port = Number(env.PORT ?? 8787);
+  serve({ fetch: app.fetch, port });
+  console.log(
+    `tillfront api on http://localhost:${port} (faucet ${faucet?.publicKey() ?? "disabled"}, sponsor ${sponsor?.publicKey() ?? "disabled"})`,
+  );
+}
