@@ -52,6 +52,15 @@ function Navigation({ play }: { play: () => void }) {
   );
 }
 
+function UsdcMark() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="16" fill="#2775ca" />
+      <path d="M12 6a10.8 10.8 0 0 0 0 20M20 6a10.8 10.8 0 0 1 0 20M19.7 12.6c-.9-3.4-7.4-3.3-7.4.4 0 4.1 7.5 1.7 7.5 6 0 3.8-6.9 3.9-7.8.1M16 8.7v1.6M16 21.7v1.6" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function PaymentNetwork() {
   return (
     <div className="tf-network">
@@ -63,10 +72,7 @@ function PaymentNetwork() {
         Stellar
       </div>
       <div>
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <circle cx="16" cy="16" r="16" fill="#2775ca" />
-          <path d="M12 6a10.8 10.8 0 0 0 0 20M20 6a10.8 10.8 0 0 1 0 20M19.7 12.6c-.9-3.4-7.4-3.3-7.4.4 0 4.1 7.5 1.7 7.5 6 0 3.8-6.9 3.9-7.8.1M16 8.7v1.6M16 21.7v1.6" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
+        <UsdcMark />
         USDC
       </div>
     </div>
@@ -184,7 +190,7 @@ export function Home() {
 }
 
 /** Live numbers read from the testnet contracts (and the indexer, if the API runs). */
-function LiveStrip() {
+function LenderVault() {
   const { data, error } = usePoll(
     async () => {
       const c = capital();
@@ -210,35 +216,39 @@ function LiveStrip() {
     [],
   );
   const cfg = DEPLOYMENT.capitalConfig;
-  const items = [
-    ...(error && !data ? [
-      { label: "Advance limit", value: usd(BigInt(cfg.max_advance)) },
-      { label: "Repaid per sale", value: `${cfg.repay_bps / 100}%` },
-    ] : [
-      { label: "In the lender vault", value: data ? usd(data.assets) : "…" },
-      { label: "Lent to merchants now", value: data ? usd(data.receivable) : "…" },
-    ]),
+  const termsOnly = !!error && !data;
+  const amount = termsOnly ? usd(BigInt(cfg.max_advance)) : data ? usd(data.assets) : "…";
+  const stats = [
+    termsOnly
+      ? { label: "Repaid per sale", value: `${cfg.repay_bps / 100}%` }
+      : { label: "Lent to merchants", value: data ? usd(data.receivable) : "…" },
+    { label: "Advance fee", value: `${cfg.fee_bps / 100}% flat` },
     ...(data?.tills != null ? [{ label: "Merchant tills", value: String(data.tills) }] : []),
     ...(data?.sales != null ? [{ label: "Sales through tills", value: usd(data.sales) }] : []),
-    { label: "Advance fee", value: `${cfg.fee_bps / 100}% flat` },
   ];
   return (
-    <section className="lp-live">
-      <div>
-        <div className="lp-live-head" data-offline={!!error}>
-          <span className="tf-dot" /> {error ? "Live data unavailable" : "Stellar testnet"} ·{" "}
-          <a href={EXPLORER_CONTRACT + DEPLOYMENT.capital} target="_blank" rel="noreferrer">
-            View contract <Arrow diagonal />
-          </a>
+    <section className="lp-live" aria-label="Lender vault">
+      <div className="lp-live-scene">
+        <div className="lp-live-balance">
+          <span>{termsOnly ? "Advance limit" : "In the lender vault"}</span>
+          <strong style={{ fontSize: `clamp(14px, ${72 / amount.length}cqw, 10cqw)` }}>{amount}</strong>
+          <span><UsdcMark /> Test USDC</span>
         </div>
-        <div className="lp-live-grid">
-          {items.map((i) => (
-            <div key={i.label}>
-              <div className="lp-live-value">{i.value}</div>
-              <div>{i.label}</div>
-            </div>
-          ))}
-        </div>
+        <img src="/landing/lender-shop.webp" width="800" height="800" loading="lazy" alt="" />
+      </div>
+      <dl className="lp-live-grid">
+        {stats.map(({ label, value }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd style={value.length > 9 ? { fontSize: `clamp(13px, ${64 / value.length}cqw, 4.9cqw)` } : undefined}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="lp-live-status" data-offline={!!error}>
+        <span><span className="tf-dot" /> {error ? "Live data unavailable" : "Stellar testnet"}</span>
+        <a href={EXPLORER_CONTRACT + DEPLOYMENT.capital} target="_blank" rel="noreferrer">
+          View contract <Arrow diagonal />
+        </a>
       </div>
     </section>
   );
@@ -312,7 +322,7 @@ function Lenders() {
           <p>Withdrawals depend on available cash. Unpaid advances can cause losses.</p>
           <Link to="/lend" className="tf-button">Explore the vault <Arrow /></Link>
         </div>
-        <LiveStrip />
+          <LenderVault />
       </div>
     </section>
   );
