@@ -14,6 +14,7 @@ import {
   connectExistingPasskey,
   createPasskeyWallet,
   disconnectPasskey,
+  PasskeyLoadError,
   restorePasskeyWallet,
 } from "../lib/passkey";
 import { explain } from "../lib/contracts";
@@ -29,7 +30,7 @@ export function WalletGate({
   children: (w: Wallet, account: ReactNode) => ReactNode;
   guest?: (connect: ReactNode) => ReactNode;
 }) {
-  const [step, setStep] = useState<"options" | "passkey">("options");
+  const [step, setStep] = useState<"options" | "passkey" | "reload">("options");
   const [showGate, setShowGate] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -63,6 +64,10 @@ export function WalletGate({
       rememberChoice(role, "passkey");
       setWallet(w);
     } catch (e) {
+      if (e instanceof PasskeyLoadError) {
+        setStep("reload");
+        return;
+      }
       const msg = e instanceof Error ? e.message : String(e);
       setError(
         /NotAllowed|abort|cancel/i.test(msg)
@@ -188,15 +193,28 @@ export function WalletGate({
           </>
         ) : (
           <>
-            <p className="muted">
-              Use Face ID, your fingerprint or Windows Hello. Passkey transactions require a fee sponsor.
-            </p>
-            <button className="primary big" disabled={!!busy} onClick={() => usePasskey("existing")}>
-              Use existing passkey
-            </button>
-            <button className="big" disabled={!!busy} onClick={() => usePasskey("new")}>
-              Create a passkey
-            </button>
+            {step === "reload" ? (
+              <>
+                <p role="alert" className="muted">
+                  Couldn’t load passkey sign-in. Check your connection and refresh the page to try again.
+                </p>
+                <button className="primary big" onClick={() => window.location.reload()}>
+                  Refresh page
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="muted">
+                  Use Face ID, your fingerprint or Windows Hello. Passkey transactions require a fee sponsor.
+                </p>
+                <button className="primary big" disabled={!!busy} onClick={() => usePasskey("existing")}>
+                  Use existing passkey
+                </button>
+                <button className="big" disabled={!!busy} onClick={() => usePasskey("new")}>
+                  Create a passkey
+                </button>
+              </>
+            )}
             <button
               className="plain"
               disabled={!!busy}

@@ -20,6 +20,8 @@ export const WEBAUTHN_VERIFIER =
 type Kit = import("smart-account-kit").SmartAccountKit;
 let kitPromise: Promise<Kit> | null = null;
 
+export class PasskeyLoadError extends Error {}
+
 function kit(): Promise<Kit> {
   if (!kitPromise) {
     kitPromise = import("smart-account-kit").then(
@@ -33,6 +35,11 @@ function kit(): Promise<Kit> {
           storage: new IndexedDBStorage(),
           rpName: "Tillfront",
         }),
+      (cause) => {
+        // An older tab can still point to a chunk removed by a deployment.
+        kitPromise = null;
+        throw new PasskeyLoadError("Couldn’t load passkey sign-in.", { cause });
+      },
     );
   }
   return kitPromise;
