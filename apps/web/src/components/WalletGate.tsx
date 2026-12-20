@@ -16,6 +16,8 @@ import {
   disconnectPasskey,
   PasskeyLoadError,
   restorePasskeyWallet,
+  verifySponsoredWallet,
+  WalletLookupIncomplete,
 } from "../lib/passkey";
 import { explain } from "../lib/contracts";
 import { Dialog, CopyButton, Icon, SimpleHeader } from "./Workspace";
@@ -31,6 +33,7 @@ export function WalletGate({
   guest?: (connect: ReactNode) => ReactNode;
 }) {
   const [step, setStep] = useState<"options" | "passkey" | "reload">("options");
+  const [verifyAddress, setVerifyAddress] = useState<string | null>(null);
   const [showGate, setShowGate] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -55,15 +58,28 @@ export function WalletGate({
     }
   }
 
-  async function usePasskey(mode: "new" | "existing") {
+  async function usePasskey(mode: "new" | "existing" | "verify") {
     setError(null);
     try {
-      setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
-      const w = mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey();
+      let w: Wallet;
+      if (mode === "verify") {
+        if (!verifyAddress) return;
+        setBusy("Checking the wallet and requesting your passkey…");
+        w = await verifySponsoredWallet(verifyAddress);
+      } else {
+        setVerifyAddress(null);
+        setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
+        w = mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey();
+      }
+      setVerifyAddress(null);
       localStorage.setItem("tillfront.passkey." + role, w.address);
       rememberChoice(role, "passkey");
       setWallet(w);
     } catch (e) {
+      if (e instanceof WalletLookupIncomplete) {
+        setVerifyAddress(e.address);
+        return;
+      }
       if (e instanceof PasskeyLoadError) {
         setStep("reload");
         return;
@@ -73,8 +89,10 @@ export function WalletGate({
         /NotAllowed|abort|cancel/i.test(msg)
           ? "Passkey request was cancelled."
           : /not supported|PublicKeyCredential/i.test(msg)
-            ? "This browser can't create passkeys. Try another option."
-            : explain(e),
+            ? "This browser can’t use passkeys. Try another option."
+            : mode === "verify"
+              ? "We couldn’t verify this wallet. Try again or open it in the browser where you created it."
+              : explain(e),
       );
     } finally {
       setBusy(null);
@@ -170,6 +188,7 @@ export function WalletGate({
               className="primary big"
               disabled={!!busy}
               onClick={() => {
+                setVerifyAddress(null);
                 setStep("passkey");
                 setError(null);
               }}
@@ -200,6 +219,19 @@ export function WalletGate({
                 </p>
                 <button className="primary big" onClick={() => window.location.reload()}>
                   Refresh page
+                </button>
+              </>
+            ) : verifyAddress ? (
+              <>
+                <p role="status" className="muted">
+                  We couldn’t look up wallet {shortAddr(verifyAddress)}. If you recognize it, check its creation
+                  record on Stellar and approve the same passkey again.
+                </p>
+                <button className="primary big" disabled={!!busy} onClick={() => usePasskey("verify")}>
+                  Verify with Stellar
+                </button>
+                <button className="big" disabled={!!busy} onClick={() => usePasskey("existing")}>
+                  Try another passkey
                 </button>
               </>
             ) : (
