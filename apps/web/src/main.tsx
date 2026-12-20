@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes, Outlet, useLocation } from "react-router-dom";
 import { Home } from "./pages/Home";
 import { Merchant } from "./pages/Merchant";
+import { ResetWallets } from "./pages/ResetWallets";
 
 import { SimpleHeader } from "./components/Workspace";
 import { Pay } from "./pages/Pay";
@@ -35,6 +36,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
+          <Route path="/reset" element={<ResetWallets />} />
           <Route path="/merchant/*" element={<Merchant />} />
           <Route path="/pay/:till/:order" element={<Pay />} />
           <Route path="/receipt/:till/:order" element={<Receipt />} />
