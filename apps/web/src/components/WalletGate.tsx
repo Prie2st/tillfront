@@ -13,7 +13,6 @@ import { addTrustline, hasTrustline } from "../lib/chain";
 import {
   connectExistingPasskey,
   createPasskeyWallet,
-  disconnectPasskey,
   PasskeyLoadError,
   restorePasskeyWallet,
 } from "../lib/passkey";
@@ -36,6 +35,9 @@ export function WalletGate({
   const [showAccount, setShowAccount] = useState(false);
   const [resetting, setResetting] = useState(false);
   const started = useRef(false);
+  const addressKey = "tillfront.passkey." + role;
+  const [remember, setRemember] = useState(true);
+  const [restoring, setRestoring] = useState(() => rememberedChoice(role) === "passkey");
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<ErrorNotice | null>(null);
@@ -61,10 +63,11 @@ export function WalletGate({
     setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
     try {
       const w = mode === "new"
-        ? await createPasskeyWallet(`Tillfront ${role}`)
-        : await connectExistingPasskey(() => setBusy("Verifying your wallet on Stellar…"));
-      localStorage.setItem("tillfront.passkey." + role, w.address);
-      rememberChoice(role, "passkey");
+        ? await createPasskeyWallet(role, remember)
+        : await connectExistingPasskey(role, remember, () => setBusy("Verifying your wallet on Stellar…"));
+      if (remember) localStorage.setItem(addressKey, w.address);
+      else localStorage.removeItem(addressKey);
+      rememberChoice(role, remember ? "passkey" : null);
       setWallet(w);
     } catch (e) {
       if (e instanceof PasskeyLoadError) {
@@ -111,25 +114,62 @@ export function WalletGate({
     }
   }
 
+  async function restore() {
+    setRestoring(true);
+    setError(null);
+    try {
+      const address = localStorage.getItem(addressKey);
+      if (!address || rememberedChoice(role) !== "passkey") return;
+      const saved = await restorePasskeyWallet(role, address);
+      // A different tab may have disconnected or switched accounts while we waited.
+      if (localStorage.getItem(addressKey) !== address || rememberedChoice(role) !== "passkey") return;
+      if (saved) setWallet(saved);
+      else {
+        localStorage.removeItem(addressKey);
+        rememberChoice(role, null);
+      }
+    } catch (e) {
+      setError(e instanceof PasskeyLoadError ? {
+        reason: "Passkey sign-in couldn’t load.",
+        action: { label: "Refresh page", run: () => window.location.reload() },
+      } : {
+        reason: "We couldn’t reconnect to your saved wallet.",
+        action: { label: "Try again", run: restore },
+      });
+    } finally {
+      setRestoring(false);
+    }
+  }
+
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     const choice = rememberedChoice(role);
     if (choice === "demo") void useDemo();
-    if (choice === "passkey") {
-      setBusy("Restoring your wallet…");
-      void restorePasskeyWallet()
-        .then((w) => {
-          if (w && w.address === localStorage.getItem("tillfront.passkey." + role)) setWallet(w);
-        })
-        .catch(() => undefined)
-        .finally(() => setBusy(null));
-    }
+    if (choice === "passkey") void restore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role]);
 
+  useEffect(() => {
+    if (wallet?.kind !== "passkey" || !remember) return;
+    function onStorage(event: StorageEvent) {
+      if (event.key !== addressKey && event.key !== null) return;
+      if (localStorage.getItem(addressKey) === wallet?.address) return;
+      setShowAccount(false);
+      setWallet(null);
+      setStep("options");
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [wallet, addressKey, remember]);
+
   function disconnect() {
-    if (wallet?.kind === "passkey") void disconnectPasskey();
+    if (wallet?.kind === "passkey") {
+      localStorage.removeItem(addressKey);
+      void wallet.disconnect?.().catch(() => {
+        setError({ reason: "We couldn’t clear this browser’s saved session." });
+      });
+    }
     setShowAccount(false);
     setNeedsTrust(false);
     setShowGate(false);
@@ -153,7 +193,11 @@ export function WalletGate({
   const popup = error && <ErrorPopup {...error} dismiss={() => setError(null)} />;
 
   if (!wallet) {
-    const choices = (
+    const choices = restoring ? (
+      <div className="choices">
+        <p className="small muted" role="status"><i className="spinner" /> Opening your saved wallet…</p>
+      </div>
+    ) : (
       <div className="choices" key={step}>
         {step === "options" ? (
           <>
@@ -187,6 +231,15 @@ export function WalletGate({
             <p className="muted">
               Use Face ID, your fingerprint or Windows Hello. Passkey transactions require a fee sponsor.
             </p>
+            <label className="remember-wallet">
+              <input
+                type="checkbox"
+                checked={remember}
+                disabled={!!busy}
+                onChange={(event) => setRemember(event.target.checked)}
+              />
+              Remember this browser for 30 days
+            </label>
             <button className="primary big" disabled={!!busy} onClick={() => usePasskey("existing")}>
               Use existing passkey
             </button>
@@ -212,8 +265,8 @@ export function WalletGate({
     if (guest)
       return guest(
         <>
-          <button className="primary big" disabled={!!busy} onClick={() => setShowGate(true)}>
-            {busy || "Connect wallet"} <Icon name="arrow" />
+          <button className="primary big" disabled={restoring || !!busy} onClick={() => setShowGate(true)}>
+            {restoring ? "Opening your saved wallet…" : busy || "Connect wallet"} <Icon name="arrow" />
           </button>
           {showGate && (
             <Dialog

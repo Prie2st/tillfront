@@ -3,7 +3,10 @@
 // verify it against Stellar and obtain fresh proof from the selected passkey.
 import { Buffer } from "buffer";
 import { Address, hash, Horizon, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { getCredentialIdFromSigner, IndexedDBStorage, parseSignerScVal, type StoredCredential } from "smart-account-kit";
+import { getCredentialIdFromSigner, parseSignerScVal, type StoredCredential } from "smart-account-kit";
+
+import { PasskeyStorage } from "./passkeySession";
+import type { Role } from "./wallet";
 
 type Receipt = Pick<Horizon.ServerApi.TransactionRecord,
   "successful" | "source_account" | "envelope_xdr" | "hash" | "ledger_attr" | "created_at">;
@@ -79,14 +82,16 @@ export async function findWalletReceipt(credentialId: string, deployer: string, 
 
 // Only the first credential read after the passkey picker may discover a wallet.
 // Later reads (including the SDK's update on RPC failure) see persisted data only.
-export class SignInStorage extends IndexedDBStorage {
+export class SignInStorage extends PasskeyStorage {
   private pending?: Pick<StoredCredential, "credentialId" | "contractId">;
 
   constructor(
     private discover: ((id: string) => Promise<StoredCredential | null>) | undefined,
     private onVerifying?: () => void,
+    role: Role = "merchant",
+    remember = true,
   ) {
-    super();
+    super(role, remember);
   }
 
   override async get(id: string) {

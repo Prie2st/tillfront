@@ -66,6 +66,8 @@ All contracts are Rust / Soroban SDK 30, in [`contracts/`](contracts).
 
 Merchants, customers and lenders can all sign in with a **passkey**. [Smart Account Kit](https://github.com/kalepail/smart-account-kit) creates a smart-account wallet (a contract account) whose signer is the passkey, so there is no seed phrase. A contract account can't pay network fees, so the app sends its signed calls to our relayer ([`apps/server/src/relay.ts`](apps/server/src/relay.ts)), which wraps them in a transaction paid by a sponsor account.
 
+With **Remember this browser for 30 days** checked, Tillfront reopens the wallet in the same browser profile after verifying it on Stellar. Each successful restore renews the 30-day session for that role. Transactions still require passkey approval. Uncheck this option on shared computers, use **Disconnect wallet** to end a session, or visit `/reset` to clear all saved wallets in this browser.
+
 The relayer only sponsors calls to this deployment's contracts (token, vault, factory, tills checked by their on-chain code hash, the testnet USDC swap and Circle's CCTP forwarder) and the creation of smart-account wallets; anything else is refused. It is rate-limited per IP.
 
 ## Deposit from any chain: Circle CCTP

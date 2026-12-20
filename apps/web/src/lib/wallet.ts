@@ -14,6 +14,7 @@ export type Role = "merchant" | "customer" | "lender";
 export interface Wallet {
   kind: "extension" | "demo" | "passkey";
   address: string;
+  disconnect?: () => Promise<void>;
   signTransaction: (
     xdr: string,
     opts?: { networkPassphrase?: string; address?: string },

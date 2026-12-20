@@ -238,6 +238,23 @@ main.app {
     text-align: center;
     animation: tfReveal 0.3s var(--ease);
   }
+  & .remember-wallet {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    cursor: pointer;
+    min-height: 36px;
+    margin: 0;
+  }
+  & .remember-wallet input {
+    width: 17px;
+    height: 17px;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--ink);
+    cursor: pointer;
+  }
   & .choices small {
     margin-top: -10px;
   }

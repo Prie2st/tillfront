@@ -9,6 +9,8 @@ export async function clearWalletData() {
   keys.push(...Object.values(LocalStorageKeys));
 
   const { IndexedDBStorage } = await import("smart-account-kit");
+  const { clearPasskeySessions } = await import("./passkeySession");
+  await clearPasskeySessions();
   const storage = new IndexedDBStorage();
   try {
     await storage.clear();
