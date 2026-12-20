@@ -1,3 +1,4 @@
+import { ErrorPopup } from "./ErrorPopup";
 import { useEffect, useRef, useState } from "react";
 import { TxLink } from "./ui";
 import { DEPLOYMENT } from "../lib/config";
@@ -18,7 +19,7 @@ import {
   waitForAttestation,
   type SourceChain,
 } from "../lib/cctp";
-import { explain } from "../lib/contracts";
+import { explain } from "../lib/errors";
 import { exact } from "./Actions";
 import { toUnits } from "../lib/money";
 import type { Wallet } from "../lib/wallet";
@@ -130,7 +131,7 @@ export function CrossChainDeposit({
       setAccount(await connectEvm(chain));
       setPhase({ k: "idle" });
     } catch (e) {
-      setPhase({ k: "error", text: explain(e) });
+      setPhase({ k: "error", text: explain(e, "wallet") });
     }
   }
 
@@ -149,15 +150,15 @@ export function CrossChainDeposit({
       setPhase({ k: "done", mintTx, burnTx, chain: c });
       onArrived?.();
     } catch (e) {
-      const text = explain(e);
+      const message = e instanceof Error ? e.message : String(e);
       // Already minted (e.g. by another tab): treat as done.
-      if (/nonce|already/i.test(text)) {
+      if (/nonce|already/i.test(message)) {
         clearPending(wallet.address);
         setPhase({ k: "done", mintTx: "", burnTx, chain: c });
         onArrived?.();
         return;
       }
-      setPhase({ k: "error", text, burnTx, chain: c });
+      setPhase({ k: "error", text: explain(e, "transfer"), burnTx, chain: c });
     }
   }
 
@@ -182,10 +183,9 @@ export function CrossChainDeposit({
       savePending(wallet.address, { domain: chain.domain, txHash: burnTx, chainKey: chain.key });
       await finish(chain, burnTx);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
       setPhase({
         k: "error",
-        text: /User rejected|denied/i.test(msg) ? "Cancelled in your wallet." : explain(e),
+        text: explain(e, "transfer"),
       });
     }
   }
@@ -256,12 +256,12 @@ export function CrossChainDeposit({
         </p>
       )}
       {(quoteFailed || (account && balanceFailed)) && !busy && !pending && (
-        <p className="error" role="alert">
-          {quoteFailed ? "Couldn’t load the Circle fee." : "Couldn’t check your wallet balance."}{" "}
+        <>
+          <ErrorPopup reason={quoteFailed ? "We couldn’t load the transfer fee." : "We couldn’t check your wallet balance."} />
           <button className="link" onClick={() => setRetry((n) => n + 1)}>
-            Retry
+            {quoteFailed ? "Reload fee" : "Check balance again"}
           </button>
-        </p>
+        </>
       )}
       {!account ? (
         <>
@@ -306,17 +306,14 @@ export function CrossChainDeposit({
 
       {phase.k === "busy" && <p className="muted small">{phase.text}</p>}
       {phase.k === "error" && (
-        <p className="error small">
-          {phase.text}
+        <>
+          <ErrorPopup reason={phase.text} />
           {phase.burnTx && phase.chain && (
-            <>
-              {" "}
-              <button className="link" onClick={() => finish(phase.chain!, phase.burnTx as `0x${string}`)}>
-                Try again
-              </button>
-            </>
+            <button className="link" onClick={() => finish(phase.chain!, phase.burnTx as `0x${string}`)}>
+              Retry transfer confirmation
+            </button>
           )}
-        </p>
+        </>
       )}
       {phase.k === "busy" && phase.burnTx && phase.chain && (
         <p className="small">

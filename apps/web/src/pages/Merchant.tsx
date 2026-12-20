@@ -1,3 +1,4 @@
+import { ErrorPopup } from "../components/ErrorPopup";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Register } from "./Sale";
 import { Workspace, Icon, Dialog, LoadState } from "../components/Workspace";
@@ -6,7 +7,7 @@ import { useState } from "react";
 
 import { WalletGate } from "../components/WalletGate";
 import { Progress, useAction, usePoll } from "../components/ui";
-import { capital, explain, factory, send, till } from "../lib/contracts";
+import { capital, factory, send, till } from "../lib/contracts";
 import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
 import { fromUnits, shortAddr, usd } from "../lib/money";
@@ -51,16 +52,12 @@ function MerchantHome({ wallet }: { wallet: Wallet }) {
               const r = await send(factory(wallet).create_till({ merchant: wallet.address }), wallet);
               await refresh();
               return r.hash;
-            }, explain)
+            })
           }
         >
           {open.busy ? "Opening…" : "Open my till"} <Icon name="arrow" />
         </button>
-        {open.error && (
-          <p className="error" role="alert">
-            {open.error}
-          </p>
-        )}
+        {open.errorPopup}
       </div>
     );
   return <Dashboard wallet={wallet} tillId={data.id} />;
@@ -159,9 +156,10 @@ function Dashboard({ wallet, tillId }: { wallet: Wallet; tillId: string }) {
             </button>
           </div>
           {error && (
-            <p className="error" role="alert">
-              Refresh failed. Showing the last known balance.
-            </p>
+            <>
+              <ErrorPopup reason="We couldn’t refresh your balance." />
+              <small>Showing the last known balance</small>
+            </>
           )}
           <div className="tabs">
             {["Overview", "Activity", "Yield"].map((t) => (

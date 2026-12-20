@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Amount, Dialog, Icon } from "./Workspace";
 import { TxLink, useAction } from "./ui";
-import { explain } from "../lib/contracts";
 import { toUnits, fromUnits } from "../lib/money";
 
 export function exact(units: bigint) {
@@ -76,11 +75,7 @@ export function MoneyDialog({
             </p>
           )}
           {summary(issue ? 0n : value)}
-          {tx.error && (
-            <p className="error" role="alert">
-              {tx.error}
-            </p>
-          )}
+          {tx.errorPopup}
           <button
             className="primary big"
             disabled={tx.busy || !!issue}
@@ -91,7 +86,7 @@ export function MoneyDialog({
                   setDone(true);
                   return res.hash;
                 },
-                (e) => explain(e, domain),
+                domain,
               )
             }
           >
@@ -119,16 +114,12 @@ export function Faucet({ address, refresh }: { address: string; refresh: () => P
             if (!r.ok) throw new Error(j.error ?? "Faucet unavailable");
             await refresh();
             return j.hash;
-          }, explain)
+          }, "faucet")
         }
       >
         {tx.busy ? "Getting test USDC…" : "Get 25 test USDC"}
       </button>
-      {tx.error && (
-        <p role="alert" className="error">
-          {tx.error}
-        </p>
-      )}
+      {tx.errorPopup}
       <TxLink hash={tx.hash} />
     </div>
   );

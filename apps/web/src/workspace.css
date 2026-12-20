@@ -548,6 +548,38 @@ main.app {
     background: #19233555;
     animation: tfFade 0.24s;
   }
+  & dialog.error-popup {
+    width: min(360px, calc(100% - 36px));
+    margin: auto;
+    border-radius: 26px;
+    padding: 0;
+  }
+  & dialog.error-popup::backdrop {
+    background: #12162266;
+    backdrop-filter: blur(3px);
+  }
+  & .error-content {
+    display: grid;
+    justify-items: center;
+    padding: 28px 24px 24px;
+    text-align: center;
+  }
+  & .error-symbol {
+    color: #bb4e25;
+  }
+  & .error-content h2 {
+    font-size: 20px;
+    line-height: 1.28;
+    letter-spacing: -0.035em;
+    margin: 16px 0 24px;
+    text-wrap: balance;
+  }
+  & .error-content button {
+    width: 100%;
+  }
+  & .error-content .plain {
+    margin: 6px 0 -8px;
+  }
   & .dialog-body {
     padding: 24px 26px 28px;
   }

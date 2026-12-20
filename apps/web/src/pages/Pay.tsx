@@ -1,3 +1,4 @@
+import { ErrorPopup } from "../components/ErrorPopup";
 import { Dialog, Icon, LoadState } from "../components/Workspace";
 import { Faucet, Line, exact } from "../components/Actions";
 import { useState } from "react";
@@ -6,7 +7,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { WalletGate } from "../components/WalletGate";
 import { TxLink, useAction, usePoll } from "../components/ui";
 import { CrossChainDeposit } from "../components/CrossChain";
-import { explain, send, till, usdcSwap } from "../lib/contracts";
+import { send, till, usdcSwap } from "../lib/contracts";
 import { DEPLOYMENT } from "../lib/config";
 import { tokenBalance } from "../lib/chain";
 import { toUnits } from "../lib/money";
@@ -239,7 +240,7 @@ function PayWith({
       <button
         className="primary big"
         disabled={pay.busy || short || invalid || !!error}
-        onClick={() => pay.run(doPay, (e) => explain(e, fromBridged ? "swap" : "till"))}
+        onClick={() => pay.run(doPay, fromBridged ? "swap" : "till")}
       >
         {pay.busy ? "Confirming…" : "Pay " + exact(total)}
       </button>
@@ -247,10 +248,12 @@ function PayWith({
         {fromBridged ? "Using bridged USDC. " : ""}No card fees
         {wallet.kind === "passkey" ? " · Network fee sponsored" : ""}
       </small>
-      {(error || pay.error) && (
-        <p role="alert" className="error">
-          {pay.error || error}
-        </p>
+      {pay.errorPopup}
+      {error && (
+        <>
+          <ErrorPopup reason={error} />
+          <button onClick={refresh}>Retry payment check</button>
+        </>
       )}
     </div>
   );

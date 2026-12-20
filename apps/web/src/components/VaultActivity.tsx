@@ -1,3 +1,4 @@
+import { LoadState } from "./Workspace";
 import { usePoll } from "./ui";
 import { EXPLORER_CONTRACT, EXPLORER_TX } from "../lib/config";
 import { shortAddr, usd } from "../lib/money";
@@ -45,14 +46,7 @@ export function VaultActivity({ merchants }: { merchants: boolean }) {
     15000,
     [],
   );
-  if (!data)
-    return error ? (
-      <p>
-        {error} <button onClick={refresh}>Retry</button>
-      </p>
-    ) : (
-      <p role="status">Loading…</p>
-    );
+  if (!data) return <LoadState label="vault history" error={error} retry={refresh} />;
 
   return merchants ? (
     <div className="merchants">

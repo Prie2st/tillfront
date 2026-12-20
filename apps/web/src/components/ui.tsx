@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ErrorPopup } from "./ErrorPopup";
+import { explain, type ErrorSource } from "../lib/errors";
 import { EXPLORER_TX } from "../lib/config";
 
 export function TxLink({ hash, label = "View transaction" }: { hash?: string; label?: string }) {
@@ -40,7 +42,7 @@ export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[]) 
       setData(await loadRef.current());
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(explain(e, "load"));
     }
   }, []);
   useEffect(() => {
@@ -61,7 +63,7 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hash, setHash] = useState<string | undefined>();
-  async function run(fn: () => Promise<string | undefined | void>, onError: (e: unknown) => string) {
+  async function run(fn: () => Promise<string | undefined | void>, source: ErrorSource = "other") {
     setBusy(true);
     setError(null);
     setHash(undefined);
@@ -69,10 +71,11 @@ export function useAction() {
       const h = await fn();
       if (h) setHash(h);
     } catch (e) {
-      setError(onError(e));
+      setError(explain(e, source));
     } finally {
       setBusy(false);
     }
   }
-  return { busy, error, hash, run };
+  const errorPopup = error && <ErrorPopup reason={error} dismiss={() => setError(null)} />;
+  return { busy, errorPopup, hash, run };
 }

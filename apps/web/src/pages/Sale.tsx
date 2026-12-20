@@ -1,3 +1,4 @@
+import { ErrorPopup } from "../components/ErrorPopup";
 import { Icon, CopyButton } from "../components/Workspace";
 import { useEffect, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
@@ -111,7 +112,12 @@ function Charge({
         <h2>Payment received</h2>
         <div className="number">{usd(paid.amount + paid.tip)}</div>
         {paid.tip > 0n && <small>Includes a {usd(paid.tip)} tip</small>}
-        {paid.amount !== expected && <p className="error">Payment differs from the {usd(expected)} charged.</p>}
+        {paid.amount !== expected && (
+          <>
+            <ErrorPopup reason="The payment amount differs from the amount charged." />
+            <small>Amount charged {usd(expected)}</small>
+          </>
+        )}
         {paid.repaid > 0n && <p>{usd(paid.repaid)} went toward your advance.</p>}
         <a
           className="pill"
@@ -136,7 +142,10 @@ function Charge({
         <QRCodeSVG title="Scan to pay" value={url} size={244} marginSize={4} />
       </div>
       {error ? (
-        <button onClick={refresh}>Retry payment check</button>
+        <>
+          <ErrorPopup reason={error} />
+          <button onClick={refresh}>Retry payment check</button>
+        </>
       ) : (
         <span role="status">
           <i className="spinner" /> Waiting for payment

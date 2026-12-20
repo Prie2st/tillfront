@@ -19,7 +19,8 @@ import {
   verifySponsoredWallet,
   WalletLookupIncomplete,
 } from "../lib/passkey";
-import { explain } from "../lib/contracts";
+import { explain } from "../lib/errors";
+import { ErrorPopup, type ErrorNotice } from "./ErrorPopup";
 import { Dialog, CopyButton, Icon, SimpleHeader } from "./Workspace";
 import { shortAddr } from "../lib/money";
 
@@ -32,15 +33,14 @@ export function WalletGate({
   children: (w: Wallet, account: ReactNode) => ReactNode;
   guest?: (connect: ReactNode) => ReactNode;
 }) {
-  const [step, setStep] = useState<"options" | "passkey" | "reload">("options");
-  const [verifyAddress, setVerifyAddress] = useState<string | null>(null);
+  const [step, setStep] = useState<"options" | "passkey">("options");
   const [showGate, setShowGate] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [resetting, setResetting] = useState(false);
   const started = useRef(false);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorNotice | null>(null);
   const [needsTrust, setNeedsTrust] = useState(false);
 
   async function useDemo() {
@@ -52,48 +52,40 @@ export function WalletGate({
       rememberChoice(role, "demo");
       setWallet(w);
     } catch (e) {
-      setError(explain(e));
+      setError({ reason: explain(e, "wallet") });
     } finally {
       setBusy(null);
     }
   }
 
-  async function usePasskey(mode: "new" | "existing" | "verify") {
+  async function usePasskey(mode: "new" | "existing" | { verify: string }) {
     setError(null);
     try {
       let w: Wallet;
-      if (mode === "verify") {
-        if (!verifyAddress) return;
+      if (typeof mode === "object") {
         setBusy("Checking the wallet and requesting your passkey…");
-        w = await verifySponsoredWallet(verifyAddress);
+        w = await verifySponsoredWallet(mode.verify);
       } else {
-        setVerifyAddress(null);
         setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
         w = mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey();
       }
-      setVerifyAddress(null);
       localStorage.setItem("tillfront.passkey." + role, w.address);
       rememberChoice(role, "passkey");
       setWallet(w);
     } catch (e) {
       if (e instanceof WalletLookupIncomplete) {
-        setVerifyAddress(e.address);
-        return;
+        setError({
+          reason: "We couldn’t verify your wallet automatically.",
+          action: { label: "Verify with Stellar", run: () => usePasskey({ verify: e.address }) },
+        });
+      } else if (e instanceof PasskeyLoadError) {
+        setError({
+          reason: "Passkey sign-in couldn’t load.",
+          action: { label: "Refresh page", run: () => window.location.reload() },
+        });
+      } else {
+        setError({ reason: explain(e, "passkey") });
       }
-      if (e instanceof PasskeyLoadError) {
-        setStep("reload");
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(
-        /NotAllowed|abort|cancel/i.test(msg)
-          ? "Passkey request was cancelled."
-          : /not supported|PublicKeyCredential/i.test(msg)
-            ? "This browser can’t use passkeys. Try another option."
-            : mode === "verify"
-              ? "We couldn’t verify this wallet. Try again or open it in the browser where you created it."
-              : explain(e),
-      );
     } finally {
       setBusy(null);
     }
@@ -110,7 +102,7 @@ export function WalletGate({
       setWallet(w);
     } catch (e) {
       if (guest) setShowGate(true);
-      setError(explain(e));
+      setError({ reason: explain(e, "wallet") });
     } finally {
       setBusy(null);
     }
@@ -124,7 +116,7 @@ export function WalletGate({
       await addTrustline(wallet.address, async (x) => (await wallet.signTransaction(x)).signedTxXdr);
       setNeedsTrust(false);
     } catch (e) {
-      setError(explain(e));
+      setError({ reason: explain(e) });
     } finally {
       setBusy(null);
     }
@@ -164,20 +156,12 @@ export function WalletGate({
     disconnect();
   }
 
-  const status = (
-    <>
-      {busy && (
-        <p className="small muted" role="status">
-          <i className="spinner" /> {busy}
-        </p>
-      )}
-      {error && (
-        <p className="error small" role="alert">
-          {error}
-        </p>
-      )}
-    </>
+  const status = busy && (
+    <p className="small muted" role="status">
+      <i className="spinner" /> {busy}
+    </p>
   );
+  const popup = error && <ErrorPopup {...error} dismiss={() => setError(null)} />;
 
   if (!wallet) {
     const choices = (
@@ -188,7 +172,6 @@ export function WalletGate({
               className="primary big"
               disabled={!!busy}
               onClick={() => {
-                setVerifyAddress(null);
                 setStep("passkey");
                 setError(null);
               }}
@@ -212,41 +195,15 @@ export function WalletGate({
           </>
         ) : (
           <>
-            {step === "reload" ? (
-              <>
-                <p role="alert" className="muted">
-                  Couldn’t load passkey sign-in. Check your connection and refresh the page to try again.
-                </p>
-                <button className="primary big" onClick={() => window.location.reload()}>
-                  Refresh page
-                </button>
-              </>
-            ) : verifyAddress ? (
-              <>
-                <p role="status" className="muted">
-                  We couldn’t look up wallet {shortAddr(verifyAddress)}. If you recognize it, check its creation
-                  record on Stellar and approve the same passkey again.
-                </p>
-                <button className="primary big" disabled={!!busy} onClick={() => usePasskey("verify")}>
-                  Verify with Stellar
-                </button>
-                <button className="big" disabled={!!busy} onClick={() => usePasskey("existing")}>
-                  Try another passkey
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="muted">
-                  Use Face ID, your fingerprint or Windows Hello. Passkey transactions require a fee sponsor.
-                </p>
-                <button className="primary big" disabled={!!busy} onClick={() => usePasskey("existing")}>
-                  Use existing passkey
-                </button>
-                <button className="big" disabled={!!busy} onClick={() => usePasskey("new")}>
-                  Create a passkey
-                </button>
-              </>
-            )}
+            <p className="muted">
+              Use Face ID, your fingerprint or Windows Hello. Passkey transactions require a fee sponsor.
+            </p>
+            <button className="primary big" disabled={!!busy} onClick={() => usePasskey("existing")}>
+              Use existing passkey
+            </button>
+            <button className="big" disabled={!!busy} onClick={() => usePasskey("new")}>
+              Create a passkey
+            </button>
             <button
               className="plain"
               disabled={!!busy}
@@ -282,12 +239,14 @@ export function WalletGate({
               {choices}
             </Dialog>
           )}
+          {popup}
         </>,
       );
-    if (role === "customer") return choices;
+    if (role === "customer") return <>{choices}{popup}</>;
     return (
       <>
         <SimpleHeader switchRole />
+        {popup}
         <div className="entry">
           <div className="login">
             <img src="/till-wallet.svg" alt="" width="164" height="134" />
@@ -361,6 +320,7 @@ export function WalletGate({
           Disconnect wallet
         </button>
         {status}
+        {popup}
       </div>
     );
     if (guest) return guest(enable);

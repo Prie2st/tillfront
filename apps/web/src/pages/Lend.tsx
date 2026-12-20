@@ -6,7 +6,7 @@ import { WalletGate } from "../components/WalletGate";
 import { usePoll } from "../components/ui";
 import { CrossChainDeposit } from "../components/CrossChain";
 import { VaultActivity } from "../components/VaultActivity";
-import { capital, explain, send, usdcSwap } from "../lib/contracts";
+import { capital, send, usdcSwap } from "../lib/contracts";
 import { tokenBalance } from "../lib/chain";
 import { DEPLOYMENT, EXPLORER_CONTRACT } from "../lib/config";
 import { fromUnits, shortAddr, usd } from "../lib/money";

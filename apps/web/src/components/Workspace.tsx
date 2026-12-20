@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ErrorPopup } from "./ErrorPopup";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { fromUnits } from "../lib/money";
 
@@ -124,7 +125,7 @@ export function Dialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
@@ -189,8 +190,8 @@ export function LoadState({ label, error, retry }: { label: string; error?: stri
     <div className="load-state" role="status">
       {error ? (
         <>
+          <ErrorPopup reason={error} />
           <p>Couldn’t load {label}.</p>
-          <p className="small muted">{error}</p>
           {retry && <button onClick={retry}>Try again</button>}
         </>
       ) : (

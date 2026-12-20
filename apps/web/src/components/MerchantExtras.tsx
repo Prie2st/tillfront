@@ -1,3 +1,4 @@
+import { ErrorPopup } from "./ErrorPopup";
 import { CopyButton, Dialog, Icon, LoadState } from "./Workspace";
 import { Line, MoneyDialog, exact } from "./Actions";
 import { Link } from "react-router-dom";
@@ -5,7 +6,7 @@ import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { TxLink, useAction, usePoll } from "./ui";
 import { Local } from "./Local";
-import { explain, send, till } from "../lib/contracts";
+import { send, till } from "../lib/contracts";
 import { EXPLORER_TX } from "../lib/config";
 import { CURRENCIES, isCurrency, saveCurrency, savedCurrency, type Currency } from "../lib/fx";
 import { shortAddr, usd } from "../lib/money";
@@ -61,7 +62,7 @@ export function ShopCard({ wallet, tillId }: { wallet: Wallet; tillId: string })
                     disabled={save.busy}
                     onChange={(e) => setName(e.target.value)}
                   />
-                  {save.error && <p className="error">{save.error}</p>}
+                  {save.errorPopup}
                   <button
                     className="primary big"
                     disabled={save.busy || !name.trim() || name.trim() === info.name}
@@ -73,7 +74,7 @@ export function ShopCard({ wallet, tillId }: { wallet: Wallet; tillId: string })
                           edit(false);
                           return r.hash;
                         },
-                        (e) => explain(e, "till"),
+                        "till",
                       )
                     }
                   >
@@ -224,7 +225,10 @@ export function ActivityCard({
       )}
       {!compact && shown.length > show && <button onClick={() => setShow((n) => n + 20)}>Show more</button>}
       {error ? (
-        <p className="error">Couldn’t refresh activity.</p>
+        <>
+          <ErrorPopup reason="We couldn’t refresh your activity." />
+          <small>Showing saved activity</small>
+        </>
       ) : (
         !compact && (
           <small>
