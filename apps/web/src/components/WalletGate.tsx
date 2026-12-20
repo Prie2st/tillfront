@@ -16,8 +16,6 @@ import {
   disconnectPasskey,
   PasskeyLoadError,
   restorePasskeyWallet,
-  verifySponsoredWallet,
-  WalletLookupIncomplete,
 } from "../lib/passkey";
 import { explain } from "../lib/errors";
 import { ErrorPopup, type ErrorNotice } from "./ErrorPopup";
@@ -58,27 +56,18 @@ export function WalletGate({
     }
   }
 
-  async function usePasskey(mode: "new" | "existing" | { verify: string }) {
+  async function usePasskey(mode: "new" | "existing") {
     setError(null);
+    setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
     try {
-      let w: Wallet;
-      if (typeof mode === "object") {
-        setBusy("Checking the wallet and requesting your passkey…");
-        w = await verifySponsoredWallet(mode.verify);
-      } else {
-        setBusy(mode === "new" ? "Creating your passkey wallet…" : "Waiting for your passkey…");
-        w = mode === "new" ? await createPasskeyWallet(`Tillfront ${role}`) : await connectExistingPasskey();
-      }
+      const w = mode === "new"
+        ? await createPasskeyWallet(`Tillfront ${role}`)
+        : await connectExistingPasskey(() => setBusy("Verifying your wallet on Stellar…"));
       localStorage.setItem("tillfront.passkey." + role, w.address);
       rememberChoice(role, "passkey");
       setWallet(w);
     } catch (e) {
-      if (e instanceof WalletLookupIncomplete) {
-        setError({
-          reason: "We couldn’t verify your wallet automatically.",
-          action: { label: "Verify with Stellar", run: () => usePasskey({ verify: e.address }) },
-        });
-      } else if (e instanceof PasskeyLoadError) {
+      if (e instanceof PasskeyLoadError) {
         setError({
           reason: "Passkey sign-in couldn’t load.",
           action: { label: "Refresh page", run: () => window.location.reload() },

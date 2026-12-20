@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Account, Address, hash, Keypair, Networks, Operation, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { createWebAuthnSigner, signerToScVal } from "smart-account-kit";
-import { walletReceipt } from "../src/lib/walletReceipt";
+import { createWebAuthnSigner, IndexedDBStorage, signerToScVal } from "smart-account-kit";
+import { passkeyAddress, SignInStorage, walletReceipt } from "../src/lib/walletReceipt";
 
 const sponsor = Keypair.random().publicKey();
 const credential = Buffer.from("test-credential");
@@ -67,4 +67,44 @@ test("rejects a different wallet, network, sponsor, altered hash or unsuccessful
 test("refuses missing or ambiguous initial signers", () => {
   assert.equal(walletReceipt(fixture([]), sponsor, wallet, network), null);
   assert.equal(walletReceipt(fixture([signer, signer]), sponsor, wallet, network), null);
+});
+
+const credentialId = credential.toString("base64url");
+
+test("the selected passkey, deployer and network determine the expected wallet", () => {
+  assert.equal(passkeyAddress(credentialId, sponsor, network), wallet);
+  assert.notEqual(passkeyAddress("AA-_", sponsor, network), wallet);
+  assert.notEqual(passkeyAddress(credentialId, Keypair.random().publicKey(), network), wallet);
+  assert.notEqual(passkeyAddress(credentialId, sponsor, Networks.PUBLIC), wallet);
+});
+
+test("a receipt is only visible once and cannot be persisted before SDK verification", async (t) => {
+  const receipt = walletReceipt(fixture(), sponsor, wallet, network)!;
+  t.mock.method(IndexedDBStorage.prototype, "get", async () => null);
+  const save = t.mock.method(IndexedDBStorage.prototype, "save", async () => {});
+  const discover = t.mock.fn(async () => receipt);
+  const storage = new SignInStorage(discover);
+  assert.equal(await storage.get(credentialId), receipt);
+  await storage.update(credentialId, { deploymentStatus: "pending" });
+  assert.equal(await storage.get(credentialId), null);
+  assert.equal(discover.mock.callCount(), 1);
+  await assert.rejects(storage.save(receipt));
+  const verified = { ...receipt, birthConstructorArgsHash: "a".repeat(64), deploymentStatus: "deployed" as const };
+  await assert.rejects(storage.save({ ...verified, contractId: verifier }));
+  assert.equal(save.mock.callCount(), 0);
+  await storage.save(verified);
+  assert.equal(save.mock.callCount(), 1);
+});
+
+test("local credentials take precedence and unavailable or mismatched receipts fall back to SDK discovery", async (t) => {
+  const receipt = walletReceipt(fixture(), sponsor, wallet, network)!;
+  let saved = true;
+  t.mock.method(IndexedDBStorage.prototype, "get", async () => saved ? receipt : null);
+  const discover = t.mock.fn(async () => receipt);
+  assert.equal(await new SignInStorage(discover).get(credentialId), receipt);
+  assert.equal(discover.mock.callCount(), 0);
+  saved = false;
+  assert.equal(await new SignInStorage(discover).get("another-id"), null);
+  const offline = new SignInStorage(async () => { throw new Error("offline"); });
+  assert.equal(await offline.get(credentialId), null);
 });
