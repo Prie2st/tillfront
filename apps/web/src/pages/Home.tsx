@@ -189,6 +189,34 @@ export function Home() {
   );
 }
 
+function BalanceSummary({ label, amount, image, stats }: {
+  label: string;
+  amount: string;
+  image: string;
+  stats: { label: string; value: string }[];
+}) {
+  return (
+    <>
+      <div className="lp-live-scene">
+        <div className="lp-live-balance">
+          <span>{label}</span>
+          <strong style={{ fontSize: `clamp(14px, ${72 / amount.length}cqw, 10cqw)` }}>{amount}</strong>
+          <span><UsdcMark /> Test USDC</span>
+        </div>
+        <img src={image} width="800" height="800" loading="lazy" alt="" />
+      </div>
+      <dl className="lp-live-grid">
+        {stats.map(({ label, value }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd style={value.length > 9 ? { fontSize: `clamp(13px, ${64 / value.length}cqw, 4.9cqw)` } : undefined}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
 /** Live numbers read from the testnet contracts (and the indexer, if the API runs). */
 function LenderVault() {
   const { data, error } = usePoll(
@@ -228,22 +256,12 @@ function LenderVault() {
   ];
   return (
     <section className="lp-live" aria-label="Lender vault">
-      <div className="lp-live-scene">
-        <div className="lp-live-balance">
-          <span>{termsOnly ? "Advance limit" : "In the lender vault"}</span>
-          <strong style={{ fontSize: `clamp(14px, ${72 / amount.length}cqw, 10cqw)` }}>{amount}</strong>
-          <span><UsdcMark /> Test USDC</span>
-        </div>
-        <img src="/landing/lender-shop.webp" width="800" height="800" loading="lazy" alt="" />
-      </div>
-      <dl className="lp-live-grid">
-        {stats.map(({ label, value }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd style={value.length > 9 ? { fontSize: `clamp(13px, ${64 / value.length}cqw, 4.9cqw)` } : undefined}>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <BalanceSummary
+        label={termsOnly ? "Advance limit" : "In the lender vault"}
+        amount={amount}
+        image="/landing/lender-shop.webp"
+        stats={stats}
+      />
       <div className="lp-live-status" data-offline={!!error}>
         <span><span className="tf-dot" /> {error ? "Live data unavailable" : "Stellar testnet"}</span>
         <a href={EXPLORER_CONTRACT + DEPLOYMENT.capital} target="_blank" rel="noreferrer">
@@ -264,7 +282,9 @@ function Calculator() {
   const max = Number(BigInt(cfg.max_advance) / 10_000_000n);
   const advance = Math.min(weekly * cfg.window_periods * limitPct, max);
   const fee = advance * feePct;
-  const weeks = weekly > 0 ? (advance + fee) / (weekly * repayPct) : 0;
+  const total = advance + fee;
+  const weeklyRepayment = weekly * repayPct;
+  const weeks = weekly > 0 ? total / weeklyRepayment : 0;
   const fmt = (n: number) => n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   return (
     <section className="lp-section" data-reveal="" id="advances">
@@ -289,23 +309,20 @@ function Calculator() {
             onChange={(e) => setWeekly(Number(e.target.value))}
           />
         </div>
-        <div className="lp-calc-out">
-          <div>
-            <span>You could draw</span>
-            <b>{fmt(advance)}</b>
-          </div>
-          <div>
-            <span>Flat fee ({cfg.fee_bps / 100}%)</span>
-            <b>{fmt(fee)}</b>
-          </div>
-          <div>
-            <span>Estimated repayment time</span>
-            <b>{weeks < 1 ? "1 week" : `${Math.round(weeks)} weeks`}</b>
-          </div>
-          <p>
-            This example assumes steady weekly sales. Each testnet period lasts {periodText(DEPLOYMENT.periodSecs)}.
-          </p>
-        </div>
+        <section className="lp-live lp-calc-out" aria-label="Cash advance estimate" aria-live="polite" aria-atomic="true">
+          <BalanceSummary
+            label="You could draw"
+            amount={fmt(advance)}
+            image="/landing/advance-register.webp"
+            stats={[
+              { label: `Flat fee (${cfg.fee_bps / 100}%)`, value: fmt(fee) },
+              { label: "Total repayment", value: fmt(total) },
+              { label: "Weekly repayment", value: fmt(weeklyRepayment) },
+              { label: "Est. payoff time", value: weeks < 1 ? "1 week" : `${Math.round(weeks)} weeks` },
+            ]}
+          />
+          <p>Assumes steady weekly sales. Each testnet period lasts {periodText(DEPLOYMENT.periodSecs)}.</p>
+        </section>
       </div>
     </section>
   );
@@ -322,7 +339,7 @@ function Lenders() {
           <p>Withdrawals depend on available cash. Unpaid advances can cause losses.</p>
           <Link to="/lend" className="tf-button">Explore the vault <Arrow /></Link>
         </div>
-          <LenderVault />
+        <LenderVault />
       </div>
     </section>
   );
